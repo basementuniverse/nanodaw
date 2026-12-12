@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@basementuniverse/graph-builder": "^1.7.0",
-    "@basementuniverse/song-runtime": "^0.1.0"
+    "@basementuniverse/song-runtime": "^0.1.0",
+    "@basementuniverse/song-tools": "*"
   }
 }

@@ -2,7 +2,7 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-Phases 1 to 3 are built: the runtime and format, the DAW shell, and the patch editor with live input. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
+Phases 1 to 4 are built: the runtime and format, the DAW shell, the patch editor with live input, and MIDI import with arranging. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
 
 ## Packages
 
@@ -38,7 +38,12 @@ It prints the peak, the RMS, the loudest 400 ms and the largest sample-to-sample
 
 Open it with `npm run daw`. It starts with your last session, or with Brandenburg 6.
 
-- **Song menu:** new, open, save, save as, download a copy, and the demo songs from `songs/`. In Chrome, Save writes back to the file you opened, and it still knows that file after a reload. You can also drop a `.song.json` anywhere on the window. The open song is kept in the browser as you work, so a reload loses nothing.
+- **Song menu:** new, open, save, save as, download a copy, import MIDI, and the demo songs from `songs/`. In Chrome, Save writes back to the file you opened, and it still knows that file after a reload. You can also drop a `.song.json` or a MIDI file anywhere on the window. The open song is kept in the browser as you work, so a reload loses nothing.
+- **MIDI import** (`.mid`, `.midi`, `.kar` and `.rmi`): a dialog lists the file's parts, one per track and channel, with each part's instrument, range and note count.
+  - Untick parts to leave them out, rename them, and pick each one's patch. It suggests patches from the instrument and the range: low parts get bass, harps and guitars get pluck, and so on. Drum parts start unticked, since there's no drum voice yet.
+  - **Into:** a new song (with its own title), or this song from a bar you choose. Parts added to this song can use its patches, and they're routed like its first track.
+  - **Tempo:** keep the file's tempo map, or use one tempo.
+  - A new song gets the starter effects (delay, reverb and an ensemble chorus). Its tracks are panned apart and given layers: the highest part is the melody, low parts the bass. It ends on the bar line after the last note.
 - **Transport:**
   - play, stop and go to start;
   - loop: drag in a ruler to set the range;
@@ -48,6 +53,12 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - master level, with a peak meter.
 - **Tracks:** each row has the name (double-click to rename), patch, layer, mute, solo, level and pan. Ctrl+click S solos only that track; Alt+click the colour bar to hear the patch.
 - **Arrangement:** every track's notes along the timeline. Click a row to select the track; double-click to look at that place in the piano roll.
+- **Edit menu** (in the arrangement's corner): edits on the bars between the loop locators, so drag in a ruler to choose them first.
+  - **Delete** the bars and close the gap, **insert** that many empty bars, **duplicate** them (Ctrl+D; the locators move onto the copy), or **keep only** them.
+  - **Clear notes** in the bars, on every track or the selected one.
+  - Tempo changes, automation and markers move with the time. A note that starts before a deleted range and sounds into it is shortened to end where the range starts.
+  - **The song:** loop those bars in the game, or end the song at the right locator. When it's set, stop looping, or end after the last note. With tempo changes, use one tempo.
+  - **Delete** the selected track.
 - **Piano roll** (read-only until phase 5):
   - notes for the selected track, with the other tracks faintly behind, and a velocity lane;
   - hover a note for its pitch, position, length and velocity;
@@ -82,6 +93,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
   | Ctrl+S, Ctrl+Shift+S | Save, save as |
   | Ctrl+O | Open |
+  | Ctrl+D | Duplicate the bars between the locators |
   | <code>`</code> | Computer keyboard on or off |
 
   In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
@@ -138,5 +150,7 @@ Other entry points:
 - **Limiter:** Chrome's `DynamicsCompressorNode` adds its own make-up gain, so the limiter removes it again and catches overshoot with a soft clipper.
 - **Rebuilds:** an edit that rebuilds the song while it plays (an effect change, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
 - **Structural patch edits:** turning a free LFO on or off, or changing its wave or targets, rebuilds that track's LFO chain, which can click on notes that are sounding. Other patch edits are smooth.
+- **MIDI import:** there's no preview of a part in the dialog; import it and listen. The MIDI reader is our own (about 200 lines, no dependency); files with SMPTE timing aren't supported. Copying and pasting a range of bars isn't done yet; duplicate covers the common case.
+- **Latency:** playing the Launchkey has slight latency. Chrome reports about 100 to 116 ms of output latency here; looking into it is deferred.
 - **Launchkey knobs:** the keys play notes (and so do the pads, when they send notes), but the knobs do nothing yet. Mapping them is MIDI learn, in phase 6.
 - **graph-builder:** version 1.7's ESM build exports only the `GraphBuilder` class, not the enums its types declare (`PortType`, `PortSide` and so on). The DAW uses their string values instead. Only one graph-builder can run on a page, because of how its input manager works.

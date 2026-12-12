@@ -1,13 +1,14 @@
 import { TempoMap } from '@basementuniverse/song-runtime';
 import type { Engine } from '../audio/engine';
 import { newSong, setBpm, setMasterGain, setTitle } from '../state/edits';
-import { DEMO_SONGS, downloadSong, openDemo, openSong, saveSong } from '../state/files';
+import { DEMO_SONGS, downloadSong, openDemo, openSong, pickFile, saveSong } from '../state/files';
 import type { Store } from '../state/store';
 import { formatPosition, formatTime } from '../view/grid';
 import { Fader, faderGain, formatDb } from './controls';
 import { el } from './dom';
 import { icon } from './icons';
 import { showError } from './dialogs';
+import { importMidi } from './import-dialog';
 
 /** Ask before throwing away unsaved changes */
 export function confirmDiscard(store: Store): boolean {
@@ -47,6 +48,10 @@ export function createTransport(store: Store, engine: Engine) {
     item('Save', 'Ctrl+S', () => saveSong(store)),
     item('Save as…', 'Ctrl+Shift+S', () => saveSong(store, { as: true })),
     item('Download a copy', '', () => downloadSong(store)),
+    item('Import MIDI…', '', async () => {
+      const file = await pickFile('.mid,.midi,.kar,.rmi,audio/midi');
+      if (file) await importMidi(store, file, () => confirmDiscard(store));
+    }),
   );
   const demos = Object.keys(DEMO_SONGS);
   if (demos.length) {

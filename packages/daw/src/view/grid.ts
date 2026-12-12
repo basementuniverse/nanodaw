@@ -97,3 +97,18 @@ export function snapTick(tick: Tick, ppq: number, meter: MeterPoint[], pxPerTick
   }
   return best;
 }
+
+/** The bar line at or before a tick, or at or after it */
+export function barStart(ppq: number, meter: MeterPoint[], tick: Tick, side: 'before' | 'after' = 'before'): Tick {
+  const points = meter.length ? meter : [[0, 4, 4] as MeterPoint];
+  for (let i = 0; i < points.length; i++) {
+    const [start, beats, unit] = points[i];
+    const end = points[i + 1]?.[0] ?? Infinity;
+    if (tick >= end) continue;
+    const barTicks = (beats * ppq * 4) / unit;
+    const bars = Math.max(0, (tick - start) / barTicks);
+    const at = start + (side === 'after' ? Math.ceil(bars - 1e-9) : Math.floor(bars + 1e-9)) * barTicks;
+    return Math.min(at, end);
+  }
+  return tick;
+}

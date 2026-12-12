@@ -181,3 +181,17 @@ export function deletePatch(song: Song, name: string): Song {
   delete patches[name];
   return { ...song, patches };
 }
+
+/** Delete a track, with its routing and automation */
+export function deleteTrack(song: Song, id: string): Song {
+  if (!song.tracks.some(t => t.id === id)) return song;
+  const next: Song = {
+    ...song,
+    tracks: song.tracks.filter(t => t.id !== id),
+    edges: song.edges.filter(([from, to]) => from !== id && to !== id),
+  };
+  if (song.automation) {
+    next.automation = Object.fromEntries(Object.entries(song.automation).filter(([path]) => !path.startsWith(`${id}.`) && !path.startsWith(`${id}>`)));
+  }
+  return next;
+}

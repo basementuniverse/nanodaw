@@ -7,7 +7,10 @@ import { noteIndex, visibleRange } from '../view/notes';
 import { TimeView, trackColour } from '../view/time-view';
 import { Fader, faderGain, formatDb, formatPan, Knob, linear } from './controls';
 import { Canvas, el } from './dom';
+import { showError } from './dialogs';
+import { editMenuEntries } from './edit-menu';
 import { icon } from './icons';
+import { dropdown } from './menu';
 import { createRuler } from './ruler';
 import { theme } from './theme';
 
@@ -177,11 +180,18 @@ export function createArrange(store: Store, engine: Engine) {
     },
     icon('fit'),
   );
+  const editButton = el('button', { class: 'menu-button small', text: 'Edit', title: 'Edit the bars between the locators, the song’s loop and end, and tracks' });
+  const editMenu = dropdown(editButton, () => editMenuEntries(store), e => showError('Couldn’t do that', e));
   const lanesWrap = el('div', { class: 'lanes-wrap' }, lanes.element);
   const element = el(
     'section',
     { class: 'arrange' },
-    el('div', { class: 'arrange-head' }, el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, fit), ruler.element),
+    el(
+      'div',
+      { class: 'arrange-head' },
+      el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, editMenu, fit),
+      ruler.element,
+    ),
     el('div', { class: 'arrange-body' }, list, lanesWrap),
   );
 
