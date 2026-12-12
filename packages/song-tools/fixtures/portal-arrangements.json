@@ -1,0 +1,213 @@
+[
+  {
+    "id": "minuet-in-g",
+    "title": "Minuet in G",
+    "composer": "Christian Petzold (once attributed to J. S. Bach), BWV Anh. 114",
+    "source": "Mutopia Project no. 75, typeset by Allen Garvin; public domain",
+    "bpm": 96,
+    "sections": [
+      [
+        0,
+        48
+      ],
+      [
+        0,
+        48
+      ],
+      [
+        48,
+        96
+      ],
+      [
+        48,
+        96
+      ]
+    ],
+    "parts": [
+      {
+        "instrument": "pluck",
+        "layer": "melody",
+        "gain": 1.6,
+        "pan": 0.15,
+        "delay": 0.35
+      },
+      {
+        "instrument": "bass",
+        "layer": "bass",
+        "gain": 0.75,
+        "pan": -0.1
+      }
+    ],
+    "pad": {
+      "every": 3,
+      "gain": 0.9,
+      "low": 52,
+      "high": 67
+    },
+    "reverb": 0.45,
+    "delayBeats": 0.75
+  },
+  {
+    "id": "ave-maria",
+    "title": "Ave Maria",
+    "composer": "Charles Gounod, on J. S. Bach’s Prelude in C, BWV 846",
+    "source": "Mutopia Project no. 2167; public domain",
+    "bpm": 58,
+    "parts": [
+      {
+        "instrument": "soft",
+        "layer": "melody",
+        "gain": 1,
+        "pan": 0,
+        "delay": 0.3
+      },
+      {
+        "instrument": "bell",
+        "layer": "harmony",
+        "gain": 0.8,
+        "pan": 0.25,
+        "delay": 0.25
+      },
+      {
+        "instrument": "bass",
+        "layer": "bass",
+        "gain": 0.5,
+        "pan": -0.15
+      }
+    ],
+    "pad": {
+      "every": 4,
+      "gain": 0.8,
+      "low": 48,
+      "high": 64
+    },
+    "reverb": 0.6,
+    "delayBeats": 1.5
+  },
+  {
+    "id": "brandenburg-2-allegro",
+    "title": "Brandenburg Concerto No. 2, first movement",
+    "composer": "J. S. Bach, BWV 1047",
+    "source": "Mutopia Project no. 1680, from the Bach-Gesellschaft edition; public domain",
+    "bpm": 84,
+    "parts": [
+      {
+        "instrument": "lead",
+        "layer": "melody",
+        "gain": 0.75,
+        "pan": -0.3,
+        "delay": 0.2
+      },
+      {
+        "instrument": "bell",
+        "layer": "counter",
+        "gain": 0.8,
+        "pan": 0.45,
+        "delay": 0.2
+      },
+      {
+        "instrument": "pluck",
+        "layer": "counter",
+        "gain": 0.8,
+        "pan": 0.3,
+        "delay": 0.25
+      },
+      {
+        "instrument": "lead",
+        "layer": "melody",
+        "gain": 0.7,
+        "pan": 0.1,
+        "delay": 0.15
+      },
+      {
+        "instrument": "string",
+        "layer": "harmony",
+        "gain": 0.55,
+        "pan": -0.45
+      },
+      {
+        "instrument": "string",
+        "layer": "harmony",
+        "gain": 0.5,
+        "pan": 0.45
+      },
+      {
+        "instrument": "string",
+        "layer": "harmony",
+        "gain": 0.5,
+        "pan": -0.2
+      },
+      null,
+      {
+        "instrument": "bass",
+        "layer": "bass",
+        "gain": 0.85,
+        "pan": 0
+      }
+    ],
+    "pad": {
+      "every": 4,
+      "gain": 0.55,
+      "low": 48,
+      "high": 64
+    },
+    "reverb": 0.4,
+    "delayBeats": 0.75
+  },
+  {
+    "id": "brandenburg-6-allegro",
+    "title": "Brandenburg Concerto No. 6, first movement",
+    "composer": "J. S. Bach, BWV 1051",
+    "source": "Transcribed from the Bach-Gesellschaft edition, vol. 19 (1871); public domain",
+    "bpm": 96,
+    "parts": [
+      {
+        "instrument": "lead",
+        "layer": "melody",
+        "gain": 0.7,
+        "pan": -0.35,
+        "delay": 0.2
+      },
+      {
+        "instrument": "pluck",
+        "layer": "counter",
+        "gain": 1.1,
+        "pan": 0.35,
+        "delay": 0.25
+      },
+      {
+        "instrument": "string",
+        "layer": "harmony",
+        "gain": 0.45,
+        "pan": -0.2
+      },
+      {
+        "instrument": "string",
+        "layer": "harmony",
+        "gain": 0.4,
+        "pan": 0.2
+      },
+      {
+        "instrument": "bass",
+        "layer": "bass",
+        "gain": 0.8,
+        "pan": 0
+      },
+      {
+        "instrument": "bass",
+        "layer": "bass",
+        "gain": 0.3,
+        "pan": 0,
+        "transpose": -12
+      }
+    ],
+    "pad": {
+      "every": 4,
+      "gain": 0.45,
+      "low": 48,
+      "high": 64
+    },
+    "reverb": 0.4,
+    "delayBeats": 0.75
+  }
+]

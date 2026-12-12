@@ -1,0 +1,25 @@
+{
+  "name": "@basementuniverse/song-runtime",
+  "version": "0.1.0",
+  "description": "Plays song files (synth patches, effects, automation) with Web Audio. No dependencies.",
+  "author": "Gordon Larrigan",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/song-runtime.js",
+  "module": "dist/song-runtime.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/song-runtime.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  }
+}

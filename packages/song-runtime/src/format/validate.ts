@@ -1,0 +1,269 @@
+import { isNoteValue } from './note-value';
+import type { Song } from './types';
+
+export interface Problem {
+  /** Where in the song, such as "tracks[2].notes[14]" */
+  path: string;
+  message: string;
+}
+
+export interface Validation {
+  errors: Problem[];
+  /** Things that play, but probably aren't what you meant */
+  warnings: Problem[];
+}
+
+const WAVES = ['saw', 'square', 'pulse', 'triangle', 'sine', 'noise'];
+const LFO_WAVES = ['sine', 'triangle', 'saw', 'square', 'random'];
+const LFO_TARGETS = [
+  'pitch', 'cutoff', 'resonance', 'amp', 'pan',
+  'osc1.width', 'osc2.width', 'osc3.width', 'osc1.level', 'osc2.level', 'osc3.level',
+];
+const FILTERS = ['lowpass', 'highpass', 'bandpass'];
+const FX = ['bus', 'delay', 'reverb', 'chorus'];
+
+const isObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * Check a song's shape and references. It doesn't throw: it returns every
+ * problem it finds, so the DAW can show them all at once.
+ */
+export function validateSong(input: unknown): Validation {
+  const errors: Problem[] = [];
+  const warnings: Problem[] = [];
+  const error = (path: string, message: string) => errors.push({ path, message });
+  const warn = (path: string, message: string) => warnings.push({ path, message });
+
+  if (!isObject(input)) {
+    error('', 'A song must be an object');
+    return { errors, warnings };
+  }
+  const song = input as Partial<Song> & Record<string, any>;
+
+  if (song.version !== 1) error('version', `Unsupported version ${JSON.stringify(song.version)}`);
+  if (typeof song.title !== 'string') error('title', 'Missing title');
+  if (!isNumber(song.ppq) || song.ppq <= 0) error('ppq', 'ppq must be a positive number');
+
+  const number = (path: string, v: unknown, min = -Infinity, max = Infinity) => {
+    if (!isNumber(v)) error(path, 'Must be a number');
+    else if (v < min || v > max) error(path, `Must be between ${min} and ${max}`);
+  };
+  const optionalNumber = (path: string, v: unknown, min?: number, max?: number) => {
+    if (v !== undefined) number(path, v, min, max);
+  };
+  const timed = (path: string, v: unknown, positive = true) => {
+    if (isNoteValue(v)) return;
+    if (!isNumber(v) || (positive ? v <= 0 : v < 0)) error(path, 'Must be a positive number or a note value such as "1/8."');
+  };
+  const sortedTicks = (path: string, points: unknown) => {
+    if (!Array.isArray(points)) return error(path, 'Must be a list');
+    let last = -Infinity;
+    points.forEach((p, i) => {
+      if (!Array.isArray(p) || !isNumber(p[0]) || !isNumber(p[1])) return error(`${path}[${i}]`, 'Must be [tick, value, ...]');
+      if (p[0] < last) error(`${path}[${i}]`, 'Points must be in tick order');
+      last = p[0];
+    });
+  };
+
+  // Tempo and meter
+  sortedTicks('tempo', song.tempo);
+  if (Array.isArray(song.tempo)) {
+    if (song.tempo.length === 0) error('tempo', 'Needs at least one tempo');
+    else if (song.tempo[0]?.[0] !== 0) error('tempo[0]', 'The first tempo must be at tick 0');
+    song.tempo.forEach((p, i) => {
+      if (isNumber(p?.[1]) && p[1] <= 0) error(`tempo[${i}]`, 'bpm must be positive');
+      if (p?.[2] !== undefined && p[2] !== 'step' && p[2] !== 'lin') error(`tempo[${i}]`, 'Curve must be "step" or "lin"');
+    });
+  }
+  sortedTicks('meter', song.meter);
+  if (song.loop !== undefined) {
+    const loop = song.loop;
+    if (!Array.isArray(loop) || !isNumber(loop[0]) || !isNumber(loop[1]) || loop[1] <= loop[0]) {
+      error('loop', 'Must be [start, end] with end after start');
+    }
+  }
+
+  // Patches
+  const patches: Record<string, any> = isObject(song.patches) ? song.patches : (error('patches', 'Must be an object'), {});
+  for (const [name, patch] of Object.entries(patches)) {
+    const at = `patches.${name}`;
+    if (!isObject(patch)) {
+      error(at, 'Must be an object');
+      continue;
+    }
+    if (patch.type !== 'subtractive') {
+      error(`${at}.type`, `Unknown patch type ${JSON.stringify(patch.type)}`);
+      continue;
+    }
+    optionalNumber(`${at}.voices`, patch.voices, 1, 64);
+    optionalNumber(`${at}.glide`, patch.glide, 0);
+    optionalNumber(`${at}.drift`, patch.drift, 0);
+    if (!isObject(patch.osc1)) error(`${at}.osc1`, 'Every patch needs osc1');
+    for (const osc of ['osc1', 'osc2', 'osc3']) {
+      const o = patch[osc];
+      if (o === undefined) continue;
+      if (!isObject(o)) {
+        error(`${at}.${osc}`, 'Must be an object');
+        continue;
+      }
+      if (!WAVES.includes(o.wave)) error(`${at}.${osc}.wave`, `Must be one of ${WAVES.join(', ')}`);
+      number(`${at}.${osc}.level`, o.level, 0);
+      optionalNumber(`${at}.${osc}.width`, o.width, 0, 1);
+      if (o.unison !== undefined) {
+        number(`${at}.${osc}.unison.voices`, o.unison?.voices, 1, 16);
+        number(`${at}.${osc}.unison.detune`, o.unison?.detune, 0);
+        number(`${at}.${osc}.unison.spread`, o.unison?.spread, 0, 1);
+      }
+    }
+    const f = patch.filter;
+    if (!isObject(f)) error(`${at}.filter`, 'Every patch needs a filter');
+    else {
+      if (!FILTERS.includes(f.type)) error(`${at}.filter.type`, `Must be one of ${FILTERS.join(', ')}`);
+      if (f.slope !== undefined && f.slope !== 12 && f.slope !== 24) error(`${at}.filter.slope`, 'Must be 12 or 24');
+      number(`${at}.filter.cutoff`, f.cutoff, 1, 24000);
+      optionalNumber(`${at}.filter.resonance`, f.resonance, 0.0001, 40);
+      if (f.env !== undefined) envelope(`${at}.filter.env`, f.env, true);
+    }
+    if (!isObject(patch.amp)) error(`${at}.amp`, 'Every patch needs an amp envelope');
+    else {
+      envelope(`${at}.amp`, patch.amp, false);
+      number(`${at}.amp.level`, patch.amp.level, 0);
+    }
+    for (const lfo of ['lfo1', 'lfo2']) {
+      const l = patch[lfo];
+      if (l === undefined) continue;
+      if (!isObject(l)) {
+        error(`${at}.${lfo}`, 'Must be an object');
+        continue;
+      }
+      if (!LFO_WAVES.includes(l.wave)) error(`${at}.${lfo}.wave`, `Must be one of ${LFO_WAVES.join(', ')}`);
+      timed(`${at}.${lfo}.rate`, l.rate);
+      if (l.mode !== undefined && l.mode !== 'free' && l.mode !== 'note') error(`${at}.${lfo}.mode`, 'Must be "free" or "note"');
+      if (!Array.isArray(l.to)) error(`${at}.${lfo}.to`, 'Must be a list of [target, amount]');
+      else
+        l.to.forEach((t: unknown, i: number) => {
+          if (!Array.isArray(t) || !LFO_TARGETS.includes(t[0]) || !isNumber(t[1])) {
+            error(`${at}.${lfo}.to[${i}]`, `Must be [target, amount], with a target of ${LFO_TARGETS.join(', ')}`);
+          }
+        });
+    }
+  }
+
+  function envelope(path: string, e: Record<string, any>, withAmount: boolean) {
+    number(`${path}.attack`, e.attack, 0);
+    number(`${path}.decay`, e.decay, 0);
+    number(`${path}.sustain`, e.sustain, 0, 1);
+    number(`${path}.release`, e.release, 0);
+    if (withAmount) number(`${path}.amount`, e.amount);
+  }
+
+  // Tracks and nodes share one namespace
+  const ids = new Set<string>();
+  const claim = (path: string, id: unknown) => {
+    if (typeof id !== 'string' || id === '' || /[.>]/.test(id)) return error(path, 'Ids must be non-empty, without "." or ">"');
+    if (id === 'master') return error(path, '"master" is reserved');
+    if (ids.has(id)) return error(path, `Duplicate id "${id}"`);
+    ids.add(id);
+  };
+
+  const tracks = Array.isArray(song.tracks) ? song.tracks : (error('tracks', 'Must be a list'), []);
+  tracks.forEach((track: any, t: number) => {
+    const at = `tracks[${t}]`;
+    if (!isObject(track)) return error(at, 'Must be an object');
+    claim(`${at}.id`, track.id);
+    if (typeof track.patch !== 'string' || !(track.patch in patches)) error(`${at}.patch`, `No patch called ${JSON.stringify(track.patch)}`);
+    optionalNumber(`${at}.gain`, track.gain, 0);
+    optionalNumber(`${at}.pan`, track.pan, -1, 1);
+    if (!Array.isArray(track.notes)) return error(`${at}.notes`, 'Must be a list');
+    track.notes.forEach((n: unknown, i: number) => {
+      if (
+        !Array.isArray(n) || n.length < 4 || !n.slice(0, 4).every(isNumber) ||
+        n[0] < 0 || n[1] <= 0 || n[2] < 0 || n[2] > 127 || n[3] < 0 || n[3] > 127
+      ) {
+        error(`${at}.notes[${i}]`, 'Must be [tick ≥ 0, length > 0, key 0–127, velocity 0–127]');
+      }
+    });
+  });
+
+  const nodes: Record<string, any> = isObject(song.nodes) ? song.nodes : (error('nodes', 'Must be an object'), {});
+  for (const [id, node] of Object.entries(nodes)) {
+    const at = `nodes.${id}`;
+    claim(at, id);
+    if (!isObject(node) || !FX.includes(node.type)) {
+      error(`${at}.type`, `Must be one of ${FX.join(', ')}`);
+      continue;
+    }
+    optionalNumber(`${at}.mix`, node.mix, 0, 1);
+    if (node.type === 'delay') {
+      timed(`${at}.time`, node.time);
+      number(`${at}.feedback`, node.feedback, 0, 0.98);
+      if (node.wow !== undefined) {
+        timed(`${at}.wow.rate`, node.wow?.rate);
+        number(`${at}.wow.depth`, node.wow?.depth, 0, 50);
+      }
+    } else if (node.type === 'reverb') {
+      number(`${at}.decay`, node.decay, 0.05, 30);
+      optionalNumber(`${at}.size`, node.size, 0, 1);
+      optionalNumber(`${at}.damping`, node.damping, 0, 1);
+      if (node.preDelay !== undefined) timed(`${at}.preDelay`, node.preDelay, false);
+    } else if (node.type === 'chorus') {
+      timed(`${at}.rate`, node.rate);
+      number(`${at}.depth`, node.depth, 0, 30);
+      optionalNumber(`${at}.delay`, node.delay, 1, 50);
+      optionalNumber(`${at}.voices`, node.voices, 1, 6);
+    }
+  }
+
+  // Edges: known ends, and no cycles
+  const edges = Array.isArray(song.edges) ? song.edges : (error('edges', 'Must be a list'), []);
+  const outgoing = new Map<string, string[]>();
+  edges.forEach((edge: unknown, i: number) => {
+    if (!Array.isArray(edge) || typeof edge[0] !== 'string' || typeof edge[1] !== 'string') {
+      return error(`edges[${i}]`, 'Must be [from, to, gain?]');
+    }
+    const [from, to, gain] = edge;
+    if (!ids.has(from)) error(`edges[${i}]`, `Unknown source "${from}"`);
+    if (to !== 'master' && !(to in nodes)) error(`edges[${i}]`, `Unknown destination "${to}" (edges can only end at nodes or master)`);
+    if (gain !== undefined) number(`edges[${i}][2]`, gain, 0);
+    outgoing.set(from, [...(outgoing.get(from) || []), to]);
+  });
+  const state = new Map<string, 'visiting' | 'done'>();
+  const visit = (id: string, trail: string[]): void => {
+    if (state.get(id) === 'done') return;
+    if (state.get(id) === 'visiting') {
+      error('edges', `Routing loop: ${[...trail, id].join(' → ')}`);
+      return;
+    }
+    state.set(id, 'visiting');
+    for (const next of outgoing.get(id) || []) visit(next, [...trail, id]);
+    state.set(id, 'done');
+  };
+  for (const id of outgoing.keys()) visit(id, []);
+  tracks.forEach((track: any, t: number) => {
+    if (isObject(track) && !outgoing.has(track.id)) warn(`tracks[${t}]`, `Track "${track.id}" isn't connected to anything`);
+  });
+
+  // Automation targets name a track, node, edge or master
+  if (song.automation !== undefined) {
+    if (!isObject(song.automation)) error('automation', 'Must be an object');
+    else
+      for (const [target, points] of Object.entries(song.automation)) {
+        const at = `automation["${target}"]`;
+        sortedTicks(at, points);
+        const edge = /^([^>]+)>([^>]+)$/.exec(target);
+        if (edge) {
+          if (!edges.some((e: any) => Array.isArray(e) && e[0] === edge[1] && e[1] === edge[2])) error(at, 'No such edge');
+        } else {
+          const id = target.split('.')[0];
+          if (id !== 'master' && !ids.has(id)) error(at, `Unknown target "${id}"`);
+        }
+        if (Array.isArray(points))
+          points.forEach((p: any, i: number) => {
+            if (p?.[2] !== undefined && !['lin', 'exp', 'step'].includes(p[2])) error(`${at}[${i}]`, 'Curve must be lin, exp or step');
+          });
+      }
+  }
+
+  return { errors, warnings };
+}

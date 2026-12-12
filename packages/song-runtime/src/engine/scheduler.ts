@@ -1,0 +1,195 @@
+import type { Song, Tick } from '../format/types';
+import type { BuiltSong } from '../graph/build';
+import { LaneScheduler } from '../time/automation';
+import { hash } from '../util/random';
+import type { ParamEntry } from './params';
+
+interface Pass {
+  /** The tick this pass starts from (play, seek or loop start) */
+  startTick: Tick;
+  /** Context time of `startTick` */
+  startTime: number;
+  /** The loop end or the song end */
+  endTick: Tick;
+}
+
+/** The end of a song: `song.end`, or the end of its last note */
+export function songEnd(song: Song): Tick {
+  if (song.end !== undefined) return song.end;
+  let end = 0;
+  for (const t of song.tracks) for (const [tick, length] of t.notes) end = Math.max(end, tick + length);
+  return end;
+}
+
+/**
+ * Turns song time (ticks) into scheduled Web Audio events, one window at a
+ * time: notes, automation and tempo-synced parameters. Song time runs in
+ * passes; a loop wrap or a seek starts a new pass at a new context time.
+ * Live playback calls `scheduleUntil` from a timer; offline rendering calls
+ * it between suspends.
+ */
+export class Scheduler {
+  private pass: Pass | null = null;
+  /** Recent passes, so the position is right while a loop wrap is already scheduled ahead */
+  private history: Pass[] = [];
+  private scheduledTo: Tick = 0;
+  private indexes: number[] = [];
+  private lanes = new Map<string, LaneScheduler>();
+  private synced: { entry: ParamEntry; last: number }[] = [];
+  private loop: [Tick, Tick] | null = null;
+  public readonly end: Tick;
+  public finished = false;
+  /** Tracks not to schedule (muted) */
+  public readonly skip = new Set<string>();
+
+  public constructor(private readonly built: BuiltSong, options: { loop?: [Tick, Tick] | null; end?: Tick } = {}) {
+    this.end = options.end ?? songEnd(built.song);
+    this.loop = options.loop === undefined ? (built.song.loop ?? null) : options.loop;
+    for (const [path, points] of Object.entries(built.song.automation ?? {})) {
+      const entry = built.params.get(path);
+      if (entry && points.length) this.lanes.set(path, new LaneScheduler(points, entry.params));
+    }
+    for (const [path, entry] of built.params.entries) {
+      if (entry.synced && !this.lanes.has(path)) this.synced.push({ entry, last: entry.value });
+    }
+    for (const t of built.tracks) if (t.track.mute) this.skip.add(t.track.id);
+  }
+
+  /** Context time of a tick in the current pass */
+  public timeOf = (tick: Tick): number => {
+    const { tempo } = this.built;
+    const pass = this.pass!;
+    return pass.startTime + tempo.tickToSeconds(tick) - tempo.tickToSeconds(pass.startTick);
+  };
+
+  /** The song position at a context time, in the current pass */
+  public tickAt(time: number): Tick {
+    if (!this.pass) return 0;
+    const { tempo } = this.built;
+    const pass = [...this.history].reverse().find(p => p.startTime <= time) ?? this.history[0];
+    const tick = tempo.secondsToTick(tempo.tickToSeconds(pass.startTick) + time - pass.startTime);
+    return Math.max(pass.startTick, Math.min(tick, pass.endTick));
+  }
+
+  public get endTime(): number {
+    return this.pass ? this.timeOf(this.pass.endTick) : 0;
+  }
+
+  /** Start playing from a tick at a context time */
+  public start(tick: Tick, time: number) {
+    this.finished = false;
+    this.begin(tick, time);
+  }
+
+  public setLoop(loop: [Tick, Tick] | null) {
+    this.loop = loop;
+    if (this.pass) this.pass.endTick = this.passEnd(this.scheduledTo);
+  }
+
+  private passEnd(tick: Tick): Tick {
+    return this.loop && tick < this.loop[1] ? this.loop[1] : this.end;
+  }
+
+  private begin(tick: Tick, time: number) {
+    this.pass = { startTick: tick, startTime: time, endTick: this.passEnd(tick) };
+    this.history = [...this.history.slice(-3), this.pass];
+    this.scheduledTo = tick;
+    this.indexes = this.built.tracks.map(t => lowerBound(t.notes, tick));
+    for (const lane of this.lanes.values()) lane.begin(tick, time, this.timeOf);
+    for (const s of this.synced) {
+      const value = this.resolve(s.entry, tick);
+      for (const p of s.entry.params) {
+        p.cancelAndHoldAtTime(time);
+        p.setValueAtTime(value, time);
+      }
+      s.last = value;
+    }
+  }
+
+  private resolve(entry: ParamEntry, tick: Tick): number {
+    const { tempo } = this.built;
+    const s = entry.synced!;
+    return s.kind === 'duration' ? tempo.durationAt(s.value as never, tick) : tempo.rateAt(s.value, tick);
+  }
+
+  /** Schedule everything that happens before a context time, wrapping loops */
+  public scheduleUntil(time: number) {
+    if (!this.pass || this.finished) return;
+    for (let guard = 0; guard < 1000; guard++) {
+      const pass = this.pass;
+      const until = Math.min(pass.endTick, Math.max(this.scheduledTo, this.tickAt(time) + 1));
+      this.window(this.scheduledTo, until);
+      this.scheduledTo = until;
+      if (until < pass.endTick) return;
+      if (this.loop && pass.endTick === this.loop[1]) this.begin(this.loop[0], this.timeOf(pass.endTick));
+      else {
+        this.finished = true;
+        return;
+      }
+    }
+  }
+
+  private window(from: Tick, to: Tick) {
+    const pass = this.pass!;
+    const { tracks, song } = this.built;
+    for (let t = 0; t < tracks.length; t++) {
+      const { notes, instrument, track } = tracks[t];
+      let i = this.indexes[t];
+      if (this.skip.has(track.id)) {
+        while (i < notes.length && notes[i][0] < to) i++;
+        this.indexes[t] = i;
+        continue;
+      }
+      for (; i < notes.length && notes[i][0] < to; i++) {
+        const [tick, length, key, velocity] = notes[i];
+        if (tick < from) continue;
+        const start = this.timeOf(tick);
+        const end = this.timeOf(Math.min(tick + length, pass.endTick));
+        instrument.noteOn(start, key, velocity, Math.max(end, start + 0.005), hash(tick, key, i));
+      }
+      this.indexes[t] = i;
+    }
+    for (const lane of this.lanes.values()) lane.advance(to);
+
+    // Tempo-synced values follow the tempo map
+    if (song.tempo.length > 1) {
+      const { tempo } = this.built;
+      for (const s of this.synced) {
+        const value = this.resolve(s.entry, to);
+        if (Math.abs(value - s.last) < 1e-6) continue;
+        const ramping = tempo.bpmAt(from) !== tempo.bpmAt(to) && tempo.changes.every(c => c <= from || c > to);
+        const change = tempo.changes.filter(c => c > from && c <= to).pop();
+        for (const p of s.entry.params) {
+          if (ramping || change === undefined) p.linearRampToValueAtTime(value, this.timeOf(to));
+          else {
+            // A step change: glide over 50 ms rather than jump (a jump in delay time clicks)
+            p.setValueAtTime(s.last, this.timeOf(change));
+            p.linearRampToValueAtTime(value, this.timeOf(change) + 0.05);
+          }
+        }
+        s.last = value;
+      }
+    }
+  }
+
+  /** Silence everything from a context time */
+  public stop(time: number) {
+    for (const t of this.built.tracks) t.instrument.allOff(time);
+    for (const lane of this.lanes.values()) lane.hold(time);
+    this.pass = null;
+    this.history = [];
+    this.finished = true;
+  }
+}
+
+/** The first note at or after a tick */
+function lowerBound(notes: [number, ...number[]][], tick: Tick): number {
+  let lo = 0;
+  let hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (notes[mid][0] < tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}

@@ -1,0 +1,255 @@
+// The song format, version 1. A song is plain JSON: notes, synth patches,
+// effects, routing and automation. The runtime plays it; the DAW edits it.
+
+// ---- primitives -------------------------------------------------------
+
+/** A position or length in ticks: `Song.ppq` ticks per quarter note */
+export type Tick = number;
+
+/**
+ * A note value: "1/4" (a quarter note), "1/8." (dotted eighth), "1/8t"
+ * (eighth triplet), "2/1" (two whole notes). Resolved through the tempo map.
+ */
+export type NoteValue = `${number}/${number}` | `${number}/${number}.` | `${number}/${number}t`;
+
+/** Seconds (a number) or a tempo-synced note value (a string) */
+export type Duration = number | NoteValue;
+
+/** Hz (a number) or the length of one cycle as a note value (a string) */
+export type Rate = number | NoteValue;
+
+/** How a value moves from the previous point to this one */
+export type Curve = 'lin' | 'exp' | 'step';
+
+/** Key and velocity are 0 to 127, as in MIDI */
+export type Note = [tick: Tick, length: Tick, key: number, velocity: number];
+
+/** 'lin' ramps the tempo from the previous point to this one */
+export type TempoPoint = [tick: Tick, bpm: number, curve?: 'step' | 'lin'];
+
+export type MeterPoint = [tick: Tick, beats: number, unit: number];
+
+export type AutoPoint = [tick: Tick, value: number, curve?: Curve];
+
+// ---- song -------------------------------------------------------------
+
+export interface Song {
+  version: 1;
+  title: string;
+  composer?: string;
+  /** Where the notes came from, and their licence */
+  source?: string;
+  /** Seeds every bit of generated randomness (impulse responses, drift, phases) */
+  seed?: number;
+  ppq: number;
+  tempo: TempoPoint[];
+  meter: MeterPoint[];
+  /** Where the song ends; defaults to the end of the last note */
+  end?: Tick;
+  loop?: [Tick, Tick];
+  markers?: Marker[];
+  patches: Record<string, Patch>;
+  tracks: Track[];
+  /** Buses and effects */
+  nodes: Record<string, FxNode>;
+  /** Routing between tracks, nodes and "master" */
+  edges: Edge[];
+  master?: Master;
+  /** Target path → points; see `docs/phase-1-proposal.md` */
+  automation?: Record<string, AutoPoint[]>;
+  /** Editor state (node positions, zoom, solo); the runtime ignores it */
+  ui?: unknown;
+}
+
+export interface Marker {
+  tick: Tick;
+  name: string;
+}
+
+export interface Track {
+  /** Unique across tracks and nodes; used in edges and automation paths */
+  id: string;
+  name: string;
+  /** A key into `Song.patches` */
+  patch: string;
+  /** The stem group the game can fade, such as "melody" or "bass" */
+  layer?: string;
+  /** Linear, 1 by default */
+  gain?: number;
+  /** -1 to 1 */
+  pan?: number;
+  /** Semitones */
+  transpose?: number;
+  mute?: boolean;
+  notes: Note[];
+}
+
+/** From a track or node, to a node or "master", with a gain (1 by default). Post-fader. */
+export type Edge = [from: string, to: string, gain?: number];
+
+export interface Master {
+  /** Linear, 1 by default */
+  gain?: number;
+  /** A brick-wall-ish limiter just under 0 dBFS; on by default */
+  limiter?: boolean;
+}
+
+// ---- patches ----------------------------------------------------------
+
+export type Patch = SubtractivePatch;
+
+/** Seconds, except sustain (0 to 1) */
+export interface Env {
+  attack: number;
+  decay: number;
+  sustain: number;
+  release: number;
+}
+
+export type OscName = 'osc1' | 'osc2' | 'osc3';
+export type LfoName = 'lfo1' | 'lfo2';
+
+export interface SubtractivePatch {
+  type: 'subtractive';
+  /** Polyphony; 1 is mono. 8 by default */
+  voices?: number;
+  /** Seconds of portamento between overlapping notes (mono only) */
+  glide?: number;
+  osc1: Osc;
+  osc2?: Osc;
+  osc3?: Osc;
+  filter: Filter;
+  amp: Env & {
+    level: number;
+    /** 0 ignores velocity; 1 uses its full range. 0.5 by default */
+    velocity?: number;
+  };
+  lfo1?: Lfo;
+  lfo2?: Lfo;
+  /** Cents of slow, seeded pitch wander per voice, for an analog feel */
+  drift?: number;
+}
+
+export interface Filter {
+  type: 'lowpass' | 'highpass' | 'bandpass';
+  /** dB per octave; 12 by default */
+  slope?: 12 | 24;
+  /** Hz at middle C (key 60), before the envelope and velocity */
+  cutoff: number;
+  /** Q; 0.7 by default */
+  resonance?: number;
+  /** 0 to 1; at 1 the cutoff follows the pitch exactly. 0 by default */
+  keyTrack?: number;
+  /** Octaves added to the cutoff at full velocity */
+  velocity?: number;
+  /** Amount in octaves; negative closes the filter */
+  env?: Env & { amount: number };
+}
+
+export type Wave = 'saw' | 'square' | 'pulse' | 'triangle' | 'sine' | 'noise';
+
+export interface Osc {
+  wave: Wave;
+  level: number;
+  octave?: number;
+  semi?: number;
+  /** Cents */
+  detune?: number;
+  /** Pulse width, 0 to 1 (0.5 is square); pulse only */
+  width?: number;
+  unison?: {
+    voices: number;
+    /** Total spread in cents */
+    detune: number;
+    /** Stereo spread, 0 to 1 */
+    spread: number;
+  };
+}
+
+export type LfoWave = 'sine' | 'triangle' | 'saw' | 'square' | 'random';
+
+export type LfoTarget =
+  | 'pitch'
+  | 'cutoff'
+  | 'resonance'
+  | 'amp'
+  | 'pan'
+  | 'osc1.width'
+  | 'osc2.width'
+  | 'osc3.width'
+  | 'osc1.level'
+  | 'osc2.level'
+  | 'osc3.level';
+
+export interface Lfo {
+  /** 'random' is a smooth, seeded wander */
+  wave: LfoWave;
+  rate: Rate;
+  /** free: one LFO per track, shared by all its voices (default); note: restarts with each note */
+  mode?: 'free' | 'note';
+  /** note mode: seconds before the LFO starts */
+  delay?: number;
+  /** note mode: seconds to fade in, after the delay */
+  fade?: number;
+  /**
+   * Targets and amounts: pitch in cents, cutoff in octaves, resonance in Q,
+   * amp, pan, widths and levels 0 to 1
+   */
+  to: [target: LfoTarget, amount: number][];
+}
+
+// ---- effects ----------------------------------------------------------
+
+export type FxNode = BusFx | DelayFx | ReverbFx | ChorusFx;
+
+export interface BusFx {
+  type: 'bus';
+  gain?: number;
+}
+
+export interface DelayFx {
+  type: 'delay';
+  time: Duration;
+  /** 0 to about 0.95 */
+  feedback: number;
+  pingPong?: boolean;
+  /** Low-pass in the feedback path, Hz */
+  tone?: number;
+  /** High-pass in the feedback path, Hz */
+  lowCut?: number;
+  /** Tape-style time modulation: depth in milliseconds */
+  wow?: { rate: Rate; depth: number };
+  /** 0 is dry only, 1 is wet only (for sends). 1 by default */
+  mix?: number;
+}
+
+export interface ReverbFx {
+  type: 'reverb';
+  /** Seconds to fall by 60 dB */
+  decay: number;
+  /** 0 to 1: early-reflection density and stereo width. 0.5 by default */
+  size?: number;
+  /** 0 to 1: how much faster the highs die away. 0.5 by default */
+  damping?: number;
+  preDelay?: Duration;
+  /** High-pass before the reverb, Hz */
+  lowCut?: number;
+  /** 1 by default */
+  mix?: number;
+}
+
+export interface ChorusFx {
+  type: 'chorus';
+  rate: Rate;
+  /** Milliseconds of delay modulation */
+  depth: number;
+  /** Base delay in milliseconds; 12 by default */
+  delay?: number;
+  /** Delay lines, spread across the stereo field; 3 by default */
+  voices?: number;
+  /** 0.5 by default */
+  mix?: number;
+}
+
+/** The current format version */
+export const SONG_VERSION = 1;

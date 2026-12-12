@@ -1,0 +1,27 @@
+{
+  "name": "minidaw",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @basementuniverse/song-runtime",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p packages/song-runtime && tsc -p packages/song-tools",
+    "convert": "tsx --conditions=source packages/song-tools/src/cli/convert.ts",
+    "render": "tsx --conditions=source packages/song-tools/src/cli/render.ts",
+    "playground": "vite packages/song-runtime/playground"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitest/browser": "^5.1.2",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright-core": "^1.66.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
