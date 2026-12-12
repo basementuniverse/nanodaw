@@ -2,9 +2,21 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "daw",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "daw"
+      ],
+      "port": 5181
+    },
+    {
       "name": "playground",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "playground"],
+      "runtimeArgs": [
+        "run",
+        "playground"
+      ],
       "port": 5180
     }
   ]

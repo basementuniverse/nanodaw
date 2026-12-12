@@ -6,10 +6,11 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @basementuniverse/song-runtime",
+    "daw": "npm run dev -w @basementuniverse/mini-daw",
+    "build": "npm run build -w @basementuniverse/song-runtime && npm run build -w @basementuniverse/mini-daw",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/song-runtime && tsc -p packages/song-tools",
+    "typecheck": "tsc -p packages/song-runtime && tsc -p packages/song-tools && tsc -p packages/daw",
     "convert": "tsx --conditions=source packages/song-tools/src/cli/convert.ts",
     "render": "tsx --conditions=source packages/song-tools/src/cli/render.ts",
     "playground": "vite packages/song-runtime/playground"

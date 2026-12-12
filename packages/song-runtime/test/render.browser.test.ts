@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderSong } from '../src/engine/render';
 import { SongPlayer } from '../src/engine/SongPlayer';
-import type { Song, SubtractivePatch } from '../src/format/types';
+import type { Edge, Song, SubtractivePatch } from '../src/format/types';
 import { TempoMap } from '../src/time/tempo-map';
 import { smallSong } from './helpers';
 
@@ -188,6 +188,61 @@ describe('SongPlayer (live)', () => {
     expect(player.playing).toBe(false);
     player.noteOn('lead', 60, 100);
     player.noteOff('lead', 60);
+    player.dispose();
+    await ctx.close();
+  });
+
+  it('applies edits live, and rebuilds only when it must', async () => {
+    const ctx = new AudioContext();
+    await ctx.resume();
+    while (ctx.currentTime < 0.05) await new Promise(r => setTimeout(r, 20));
+    const base = smallSong();
+    const lead = base.tracks[0];
+    const song: Song = { ...base, tracks: [lead, { ...lead, id: 'echo', name: 'Echo', pan: 0.4 }] };
+    const player = new SongPlayer(ctx);
+    player.load(song);
+    player.play();
+    // Reaching into the player to see what it did
+    const internals = () => (player as unknown as { built: import('../src/graph/build').BuiltSong }).built;
+    const built = internals();
+
+    // Gain, notes, mute and send levels change in place
+    const edited: Song = {
+      ...song,
+      tracks: [{ ...lead, gain: 0.25, notes: lead.notes.slice(1) }, { ...song.tracks[1], mute: true }],
+      edges: song.edges.map(([from, to, level]): Edge => [from, to, from === 'lead' && to !== 'master' ? 0.1 : level]),
+    };
+    player.update(edited);
+    expect(internals()).toBe(built);
+    expect(built.params.get('lead.gain')!.value).toBe(0.25);
+    expect(built.tracks[0].notes.length).toBe(lead.notes.length - 1);
+    expect(player.song).toBe(edited);
+    const send = edited.edges.find(([from, to]) => from === 'lead' && to !== 'master')!;
+    expect(built.params.get(`${send[0]}>${send[1]}`)!.value).toBe(0.1);
+    // Automated parameters keep following their lane
+    player.update({ ...edited, patches: edited.patches });
+    expect(internals()).toBe(built);
+
+    // Solo mutes everything else; mutes stay as the song says. (A silent
+    // track's gain node isn't processed, so its value can't be read back:
+    // check which tracks the scheduler skips.)
+    const skipped = () => [...(player as unknown as { scheduler: { skip: Set<string> } }).scheduler.skip].sort();
+    player.setSolo(['echo']);
+    expect(skipped()).toEqual(['echo', 'lead']);
+    player.setSolo([]);
+    expect(skipped()).toEqual(['echo']);
+
+    // A patch change rebuilds, keeps playing, and keeps the solo
+    player.setSolo(['lead']);
+    const before = player.position;
+    const lead2 = { ...edited.patches.lead, glide: 0.05 } as SubtractivePatch;
+    player.update({ ...edited, patches: { ...edited.patches, lead: lead2 } });
+    expect(internals()).not.toBe(built);
+    expect(player.playing).toBe(true);
+    expect(player.position).toBeGreaterThanOrEqual(before);
+    expect(skipped()).toEqual(['echo']);
+    expect(internals().tracks[0].mute.gain.value).toBe(1);
+    expect(internals().tracks[1].mute.gain.value).toBe(0);
     player.dispose();
     await ctx.close();
   });

@@ -37,7 +37,7 @@ export class Scheduler {
   private lanes = new Map<string, LaneScheduler>();
   private synced: { entry: ParamEntry; last: number }[] = [];
   private loop: [Tick, Tick] | null = null;
-  public readonly end: Tick;
+  private end: Tick;
   public finished = false;
   /** Tracks not to schedule (muted) */
   public readonly skip = new Set<string>();
@@ -84,6 +84,17 @@ export class Scheduler {
   public setLoop(loop: [Tick, Tick] | null) {
     this.loop = loop;
     if (this.pass) this.pass.endTick = this.passEnd(this.scheduledTo);
+  }
+
+  /** Change where the song ends (the notes changed) */
+  public setEnd(end: Tick) {
+    this.end = end;
+    if (this.pass) this.pass.endTick = this.passEnd(this.scheduledTo);
+  }
+
+  /** Pick up changed notes: the next window starts from the first note not yet scheduled */
+  public resync() {
+    this.indexes = this.built.tracks.map(t => lowerBound(t.notes, this.scheduledTo));
   }
 
   private passEnd(tick: Tick): Tick {

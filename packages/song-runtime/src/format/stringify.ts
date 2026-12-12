@@ -1,10 +1,10 @@
-import type { Song } from '@basementuniverse/song-runtime';
+import type { Song } from './types';
 
 /**
  * Song JSON that's easy to read and diff: indented, with each note, point
- * and edge on one line.
+ * and edge on one line. `JSON.parse` reads it back unchanged.
  */
-export function formatSong(song: Song): string {
+export function stringifySong(song: Song): string {
   return (
     JSON.stringify(song, null, 2)
       // Arrays of plain values (numbers, short strings) go on one line

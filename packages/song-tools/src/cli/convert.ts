@@ -11,9 +11,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { validateSong } from '@basementuniverse/song-runtime';
+import { stringifySong, validateSong } from '@basementuniverse/song-runtime';
 import { convertGameScore, type ConvertOptions, type GameArrangement, type GameScore } from '../convert-game-score';
-import { formatSong } from '../format-song';
 
 const here = import.meta.dirname;
 const arrangements: GameArrangement[] = JSON.parse(readFileSync(join(here, '../../fixtures/portal-arrangements.json'), 'utf8'));
@@ -60,7 +59,7 @@ for (const id of ids) {
     continue;
   }
   const file = join(values.out!, `${id}.song.json`);
-  const json = formatSong(song);
+  const json = stringifySong(song);
   writeFileSync(file, json);
   const notes = song.tracks.reduce((n, t) => n + t.notes.length, 0);
   console.log(`${file}: ${song.tracks.length} tracks, ${notes} notes, ${(json.length / 1024).toFixed(0)} KB`);

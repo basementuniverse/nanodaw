@@ -1,7 +1,7 @@
 import { parseSong } from '../format/migrate';
 import type { Song, Tick } from '../format/types';
-import { buildSong, type BuiltSong } from '../graph/build';
-import { Scheduler } from './scheduler';
+import { buildSong, trackNotes, type BuiltSong } from '../graph/build';
+import { Scheduler, songEnd } from './scheduler';
 
 export interface SongPlayerOptions {
   /** Where the song plays; the context's destination by default */
@@ -25,11 +25,16 @@ export interface SongPlayerOptions {
  */
 export class SongPlayer {
   private built: BuiltSong | null = null;
+  /** The built song's own output, faded out when a new build replaces it */
+  private output: GainNode | null = null;
   private scheduler: Scheduler | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTick = 0;
   private loop: [Tick, Tick] | null | undefined = undefined;
   private held = new Map<string, unknown>();
+  /** Muted tracks: the song's mutes, changed by `setMute` and `update` */
+  private muted = new Set<string>();
+  private soloed = new Set<string>();
   private noteCount = 0;
   private readonly destination: AudioNode;
   private readonly lookahead: number;
@@ -45,11 +50,74 @@ export class SongPlayer {
 
   /** Load a song (parsed JSON or a string); throws a SongError if it's invalid */
   public load(input: Song | string | unknown): this {
-    this.stop();
-    this.built?.dispose();
     const song = parseSong(input);
-    this.built = buildSong(this.ctx, song, this.destination, this.ctx.currentTime);
+    this.stop();
+    this.held.clear();
+    this.retire();
+    this.output = this.ctx.createGain();
+    this.output.connect(this.destination);
+    this.built = buildSong(this.ctx, song, this.output, this.ctx.currentTime);
+    this.muted = new Set(song.tracks.filter(t => t.mute).map(t => t.id));
     this.scheduler = null;
+    this.applyMutes(true);
+    return this;
+  }
+
+  /**
+   * Apply an edited version of the loaded song. Changes to track gain, pan,
+   * mute, notes and transpose, send levels and master gain apply at once,
+   * without a gap. Anything else (patches, effects, routing, tempo,
+   * automation) rebuilds the song and carries on from the same position.
+   */
+  public update(input: Song | string | unknown): this {
+    const built = this.built;
+    if (!built) return this.load(input);
+    const next = parseSong(input);
+    const prev = built.song;
+    if (next === prev) return this;
+    if (shape(prev) !== shape(next)) {
+      const from = this.playing ? this.position : null;
+      this.load(next);
+      if (from !== null) this.play({ from });
+      return this;
+    }
+
+    const now = this.ctx.currentTime;
+    const set = (path: string, value: number) => {
+      const entry = built.params.get(path);
+      if (!entry || entry.value === value || next.automation?.[path]?.length) return;
+      entry.value = value;
+      for (const p of entry.params) {
+        p.cancelScheduledValues(now);
+        p.setTargetAtTime(value, now, 0.015);
+      }
+    };
+    let notesChanged = false;
+    next.tracks.forEach((track, i) => {
+      const old = prev.tracks[i];
+      const runtime = built.tracks[i];
+      runtime.track = track;
+      set(`${track.id}.gain`, track.gain ?? 1);
+      set(`${track.id}.pan`, track.pan ?? 0);
+      if (!!track.mute !== !!old.mute) {
+        if (track.mute) this.muted.add(track.id);
+        else this.muted.delete(track.id);
+      }
+      if (track.notes !== old.notes || track.transpose !== old.transpose) {
+        runtime.notes = trackNotes(track);
+        notesChanged = true;
+      }
+    });
+    for (const [from, to, level] of next.edges) set(`${from}>${to}`, level ?? 1);
+    set('master.gain', next.master?.gain ?? 1);
+    built.song = next;
+
+    if (this.scheduler) {
+      if (notesChanged) this.scheduler.resync();
+      if (notesChanged || next.end !== prev.end) this.scheduler.setEnd(songEnd(next));
+      if (this.loop === undefined && next.loop !== prev.loop) this.scheduler.setLoop(next.loop ?? null);
+    }
+    this.applyMutes();
     return this;
   }
 
@@ -61,10 +129,10 @@ export class SongPlayer {
     return this.timer !== null;
   }
 
-  /** The play position, in ticks */
+  /** The play position you can hear (allowing for output latency), in ticks */
   public get position(): Tick {
     if (!this.scheduler || !this.playing) return 0;
-    return this.scheduler.tickAt(this.ctx.currentTime);
+    return this.scheduler.tickAt(this.ctx.currentTime - (this.ctx.outputLatency || 0));
   }
 
   /** Start playing, from a tick (0 by default) */
@@ -73,6 +141,7 @@ export class SongPlayer {
     this.stop();
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     this.scheduler = new Scheduler(built, this.loop === undefined ? {} : { loop: this.loop });
+    this.applyMutes(true);
     this.scheduler.start(options.from ?? 0, this.ctx.currentTime + 0.05);
     this.lastTick = performance.now();
     this.tick();
@@ -122,13 +191,30 @@ export class SongPlayer {
     }
   }
 
+  /** Mute or unmute a track (for the game: a stem that drops out completely) */
   public setMute(trackId: string, muted: boolean) {
-    const t = this.requireSong().tracks.find(t => t.track.id === trackId);
-    if (!t) return;
-    t.mute.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.01);
-    if (this.scheduler) {
-      if (muted) this.scheduler.skip.add(trackId);
-      else this.scheduler.skip.delete(trackId);
+    if (muted) this.muted.add(trackId);
+    else this.muted.delete(trackId);
+    this.applyMutes();
+  }
+
+  /** Solo some tracks: every other track is muted. An empty list clears the solo */
+  public setSolo(trackIds: Iterable<string>) {
+    this.soloed = new Set(trackIds);
+    this.applyMutes();
+  }
+
+  private applyMutes(immediate = false) {
+    const built = this.built;
+    if (!built) return;
+    const solo = built.tracks.some(t => this.soloed.has(t.track.id));
+    for (const t of built.tracks) {
+      const id = t.track.id;
+      const audible = !this.muted.has(id) && (!solo || this.soloed.has(id));
+      if (immediate) t.mute.gain.value = audible ? 1 : 0;
+      else t.mute.gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, 0.01);
+      if (audible) this.scheduler?.skip.delete(id);
+      else this.scheduler?.skip.add(id);
     }
   }
 
@@ -153,11 +239,46 @@ export class SongPlayer {
   public dispose() {
     this.stop();
     this.built?.dispose();
+    this.output?.disconnect();
     this.built = null;
+    this.output = null;
+  }
+
+  /** Fade out the current build and free it, without a click */
+  private retire() {
+    const built = this.built;
+    const output = this.output;
+    if (!built || !output) return;
+    output.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+    setTimeout(() => {
+      built.dispose();
+      output.disconnect();
+    }, 120);
+    this.built = null;
+    this.output = null;
   }
 
   private requireSong(): BuiltSong {
     if (!this.built) throw new Error('No song loaded');
     return this.built;
   }
+}
+
+/**
+ * Everything about a song that `update` can't change in place, as a string:
+ * two songs with the same shape differ only in things it can apply live.
+ */
+function shape(song: Song): string {
+  return JSON.stringify({
+    ppq: song.ppq,
+    seed: song.seed,
+    tempo: song.tempo,
+    meter: song.meter,
+    patches: song.patches,
+    nodes: song.nodes,
+    automation: song.automation,
+    master: { ...song.master, gain: undefined },
+    tracks: song.tracks.map(t => [t.id, t.patch]),
+    edges: song.edges.map(([from, to]) => [from, to]),
+  });
 }

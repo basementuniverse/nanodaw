@@ -1,0 +1,18 @@
+{
+  "name": "@basementuniverse/mini-daw",
+  "version": "0.1.0",
+  "description": "A small browser DAW for synth music in games. Saves songs that @basementuniverse/song-runtime plays.",
+  "author": "Gordon Larrigan",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@basementuniverse/graph-builder": "^1.7.0",
+    "@basementuniverse/song-runtime": "^0.1.0"
+  }
+}

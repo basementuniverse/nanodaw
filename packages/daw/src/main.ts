@@ -1,0 +1,174 @@
+import { validateSong } from '@basementuniverse/song-runtime';
+import { Engine } from './audio/engine';
+import { newSong, updateTrack } from './state/edits';
+import { DEMO_SONGS, openDemo, openFile, openSong, restoreSession, saveSession, saveSong } from './state/files';
+import { Store } from './state/store';
+import { createArrange } from './ui/arrange';
+import { showDialog, showError, toast } from './ui/dialogs';
+import { createDock } from './ui/dock';
+import { el, typing } from './ui/dom';
+import { confirmDiscard, createTransport, toggleLoop } from './ui/transport';
+import './styles.css';
+
+const store = new Store(newSong());
+const engine = new Engine(store);
+
+const transport = createTransport(store, engine);
+const arrange = createArrange(store, engine);
+const dock = createDock(store, engine);
+arrange.onPianoFocus(tick => dock.piano.focus(tick));
+
+// ---- status bar ------------------------------------------------------------------
+const fileLabel = el('span', { class: 'status-file' });
+const warnings = el('button', { class: 'status-warnings', on: { click: () => showWarnings() } });
+const audio = el('span', { class: 'status-audio' });
+const status = el('footer', { class: 'status' }, fileLabel, warnings, el('div', { class: 'spacer' }), audio);
+
+let problems: { path: string; message: string }[] = [];
+function showWarnings() {
+  const list = el('ul', { class: 'problems' });
+  for (const p of problems) list.append(el('li', {}, el('code', { text: p.path || '(song)' }), ` ${p.message}`));
+  showDialog('Song warnings', list);
+}
+
+function renderStatus() {
+  fileLabel.textContent = `${store.file?.name ?? 'Not saved yet'}${store.dirty ? ' •' : ''}`;
+  fileLabel.title = store.dirty ? 'Unsaved changes (they are kept if you reload)' : '';
+  const { errors, warnings: w } = validateSong(store.song);
+  problems = [...errors, ...w];
+  warnings.hidden = problems.length === 0;
+  warnings.textContent = errors.length ? `${errors.length} error${errors.length > 1 ? 's' : ''}` : `${w.length} warning${w.length > 1 ? 's' : ''}`;
+  warnings.classList.toggle('error', errors.length > 0);
+  renderAudio();
+}
+
+function renderAudio() {
+  if (engine.error) {
+    audio.textContent = 'The song can’t play: see warnings';
+    audio.className = 'status-audio error';
+  } else if (engine.ctx) {
+    audio.textContent = `${engine.ctx.sampleRate / 1000} kHz · ${engine.latency} ms output latency`;
+    audio.className = 'status-audio';
+  } else {
+    audio.textContent = 'Audio starts when you press Play';
+    audio.className = 'status-audio';
+  }
+}
+
+document.body.append(el('div', { class: 'app' }, transport.element, arrange.element, dock.element, status));
+
+// ---- keeping the session ---------------------------------------------------------
+let saveTimer = 0;
+store.subscribe(changes => {
+  if (changes.has('song') || changes.has('file')) renderStatus();
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => saveSession(store), 600);
+});
+engine.onChange(renderAudio);
+
+// ---- shortcuts ---------------------------------------------------------------------
+async function run(task: () => unknown, failure = 'Couldn’t do that') {
+  try {
+    await task();
+  } catch (e) {
+    showError(failure, e);
+  }
+}
+
+function selectBy(offset: number) {
+  const { tracks } = store.song;
+  const i = tracks.findIndex(t => t.id === store.view.selected);
+  const next = tracks[Math.max(0, Math.min(tracks.length - 1, i + offset))];
+  if (next) store.setView({ selected: next.id });
+}
+
+window.addEventListener('keydown', e => {
+  if (typing(e) || dock.routing.owns(e.target) || e.repeat) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  if (mod) {
+    if (key === 'z' && !e.shiftKey) store.undo();
+    else if ((key === 'z' && e.shiftKey) || key === 'y') store.redo();
+    else if (key === 's') void run(async () => (await saveSong(store, { as: e.shiftKey })) && toast('Saved'), 'Couldn’t save');
+    else if (key === 'o') void run(() => confirmDiscard(store) && openSong(store), 'Couldn’t open that song');
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (e.altKey) return;
+  const selected = store.view.selected;
+  switch (e.key === ' ' ? 'space' : key) {
+    case 'space':
+      engine.toggle();
+      break;
+    case 'enter':
+    case 'home':
+      engine.seek(store.view.looping && store.view.loop ? store.view.loop[0] : 0);
+      break;
+    case 'l':
+      toggleLoop(store);
+      break;
+    case 'f':
+      store.setView({ follow: !store.view.follow });
+      break;
+    case 'g':
+      store.setView({ ghosts: !store.view.ghosts });
+      break;
+    case 'm':
+      if (selected) {
+        const track = store.song.tracks.find(t => t.id === selected)!;
+        store.edit(track.mute ? 'Unmute' : 'Mute', s => updateTrack(s, selected, { mute: !track.mute }));
+      }
+      break;
+    case 's':
+      if (selected) {
+        const { solo } = store.view;
+        store.setView({ solo: solo.includes(selected) ? solo.filter(s => s !== selected) : [...solo, selected] });
+      }
+      break;
+    case 'arrowup':
+      selectBy(-1);
+      break;
+    case 'arrowdown':
+      selectBy(1);
+      break;
+    default:
+      return;
+  }
+  e.preventDefault();
+});
+
+// Buttons don't keep focus, so Space always means play/stop
+document.addEventListener('mousedown', e => {
+  if ((e.target as Element).closest('button')) e.preventDefault();
+});
+
+// Drop a song file anywhere to open it
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files[0];
+  if (file && confirmDiscard(store)) void run(() => openFile(store, file), 'Couldn’t open that song');
+});
+
+// ---- every frame: playhead, displays, meters ----------------------------------------
+function frame() {
+  transport.frame();
+  arrange.frame();
+  dock.piano.frame();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---- start: the last session, or a demo song --------------------------------------------
+async function start() {
+  if (await restoreSession(store)) return;
+  const demo = DEMO_SONGS['brandenburg-6-allegro'] ? 'brandenburg-6-allegro' : Object.keys(DEMO_SONGS)[0];
+  if (demo) await run(() => openDemo(store, demo));
+  else store.load(newSong(), null);
+}
+renderStatus();
+void start();
+
+// For poking at from the console while developing
+Object.assign(window, { daw: { store, engine } });

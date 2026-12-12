@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { noteValueToBeats, validateSong } from '../../song-runtime/src/index';
+import { noteValueToBeats, stringifySong, validateSong } from '../../song-runtime/src/index';
 import { convertGameScore, type GameArrangement, type GameScore } from '../src/convert-game-score';
-import { formatSong } from '../src/format-song';
 import { encodeWav, measure } from '../src/wav';
 
 const fixtures = join(import.meta.dirname, '../fixtures');
@@ -55,7 +54,7 @@ describe('convertGameScore', () => {
   });
 
   it('formats JSON with one note per line, and reads back the same', () => {
-    const json = formatSong(song);
+    const json = stringifySong(song);
     expect(json).toContain(`\n        [${song.tracks[0].notes[0].join(', ')}],\n`);
     expect(JSON.parse(json)).toEqual(song);
   });

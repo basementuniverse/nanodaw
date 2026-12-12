@@ -25,6 +25,7 @@ export interface TrackRuntime {
 }
 
 export interface BuiltSong {
+  /** The song as built; `SongPlayer.update` swaps in edits that don't need a rebuild */
   song: Song;
   tempo: TempoMap;
   params: ParamRegistry;
@@ -61,6 +62,14 @@ function limiter(ctx: BaseAudioContext): AudioNode & { input: AudioNode } {
   clip.oversample = '2x';
   compressor.connect(makeUp).connect(clip);
   return Object.assign(clip, { input: compressor });
+}
+
+/** A track's notes as the scheduler plays them: transposed, in start order */
+export function trackNotes(track: Track): Note[] {
+  const transpose = track.transpose ?? 0;
+  return track.notes
+    .map(([tick, length, key, velocity]): Note => [tick, length, key + transpose, velocity])
+    .sort((a, b) => a[0] - b[0] || a[2] - b[2]);
 }
 
 export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioNode, start = ctx.currentTime): BuiltSong {
@@ -112,11 +121,7 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
       mute.gain.value = track.mute ? 0 : 1;
       instrument.output.connect(fader).connect(pan).connect(layer).connect(mute);
       outputs.set(track.id, mute);
-      const transpose = track.transpose ?? 0;
-      const notes = track.notes
-        .map(([tick, length, key, velocity]): Note => [tick, length, key + transpose, velocity])
-        .sort((a, b) => a[0] - b[0] || a[2] - b[2]);
-      return { track, instrument, notes, layer, mute };
+      return { track, instrument, notes: trackNotes(track), layer, mute };
     });
 
     // Edges
