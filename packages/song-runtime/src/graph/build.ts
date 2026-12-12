@@ -140,7 +140,10 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
     params,
     tracks: result.tracks,
     dispose() {
-      for (const t of result.tracks) t.instrument.allOff(ctx.currentTime);
+      for (const t of result.tracks) {
+        t.instrument.allOff(ctx.currentTime);
+        t.instrument.dispose();
+      }
       for (const s of sources) {
         try {
           s.stop();

@@ -1,5 +1,6 @@
 import { validateSong } from '@basementuniverse/song-runtime';
 import { Engine } from './audio/engine';
+import { LiveInput } from './audio/live-input';
 import { newSong, updateTrack } from './state/edits';
 import { DEMO_SONGS, openDemo, openFile, openSong, restoreSession, saveSession, saveSong } from './state/files';
 import { Store } from './state/store';
@@ -12,10 +13,11 @@ import './styles.css';
 
 const store = new Store(newSong());
 const engine = new Engine(store);
+const live = new LiveInput(store, engine);
 
 const transport = createTransport(store, engine);
 const arrange = createArrange(store, engine);
-const dock = createDock(store, engine);
+const dock = createDock(store, engine, live);
 arrange.onPianoFocus(tick => dock.piano.focus(tick));
 
 // ---- status bar ------------------------------------------------------------------
@@ -83,7 +85,18 @@ function selectBy(offset: number) {
 }
 
 window.addEventListener('keydown', e => {
-  if (typing(e) || dock.routing.owns(e.target) || e.repeat) return;
+  if (typing(e) || dock.routing.owns(e.target)) return;
+  // The computer keyboard as a piano: its keys come before the letter shortcuts
+  if (e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!e.repeat) live.setKeyboard(!live.keyboard);
+    e.preventDefault();
+    return;
+  }
+  if (live.keyDown(e)) {
+    e.preventDefault();
+    return;
+  }
+  if (e.repeat) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (mod) {
@@ -138,6 +151,8 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
 });
 
+window.addEventListener('keyup', e => live.keyUp(e));
+
 // Buttons don't keep focus, so Space always means play/stop
 document.addEventListener('mousedown', e => {
   if ((e.target as Element).closest('button')) e.preventDefault();
@@ -171,4 +186,7 @@ renderStatus();
 void start();
 
 // For poking at from the console while developing
-Object.assign(window, { daw: { store, engine } });
+Object.assign(window, { daw: { store, engine, live } });
+
+// MIDI devices: reconnect without asking if Chrome already allowed it
+void live.connectMidi(false);

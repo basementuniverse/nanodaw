@@ -1,6 +1,7 @@
 import { parseSong } from '../format/migrate';
-import type { Song, Tick } from '../format/types';
+import type { Rate, Song, Tick } from '../format/types';
 import { buildSong, trackNotes, type BuiltSong } from '../graph/build';
+import { controlValues } from '../synth/subtractive';
 import { Scheduler, songEnd } from './scheduler';
 
 export interface SongPlayerOptions {
@@ -64,10 +65,12 @@ export class SongPlayer {
   }
 
   /**
-   * Apply an edited version of the loaded song. Changes to track gain, pan,
-   * mute, notes and transpose, send levels and master gain apply at once,
-   * without a gap. Anything else (patches, effects, routing, tempo,
-   * automation) rebuilds the song and carries on from the same position.
+   * Apply an edited version of the loaded song. Changes to patches (and
+   * which patch a track uses), track gain, pan, mute, notes and transpose,
+   * send levels and master gain apply at once, without a gap; patch values
+   * reach notes that are already sounding. Anything else (effects, routing,
+   * tempo, automation) rebuilds the song and carries on from the same
+   * position.
    */
   public update(input: Song | string | unknown): this {
     const built = this.built;
@@ -83,9 +86,15 @@ export class SongPlayer {
     }
 
     const now = this.ctx.currentTime;
-    const set = (path: string, value: number) => {
+    const tick = this.playing ? this.position : 0;
+    let resync = false;
+    const set = (path: string, raw: number | Rate) => {
       const entry = built.params.get(path);
-      if (!entry || entry.value === value || next.automation?.[path]?.length) return;
+      if (!entry || next.automation?.[path]?.length) return;
+      const wasSynced = entry.synced?.value;
+      const value = built.params.resolve(entry, raw, tick);
+      if (entry.synced?.value !== wasSynced) resync = true;
+      if (entry.value === value) return;
       entry.value = value;
       for (const p of entry.params) {
         p.cancelScheduledValues(now);
@@ -97,6 +106,12 @@ export class SongPlayer {
       const old = prev.tracks[i];
       const runtime = built.tracks[i];
       runtime.track = track;
+      const patch = next.patches[track.patch];
+      if (patch !== runtime.instrument.current) {
+        runtime.instrument.setPatch(patch, now);
+        for (const [name, value] of controlValues(patch)) set(`${track.id}.${name}`, value);
+        resync = true;
+      }
       set(`${track.id}.gain`, track.gain ?? 1);
       set(`${track.id}.pan`, track.pan ?? 0);
       if (!!track.mute !== !!old.mute) {
@@ -114,6 +129,7 @@ export class SongPlayer {
 
     if (this.scheduler) {
       if (notesChanged) this.scheduler.resync();
+      if (resync) this.scheduler.refreshSynced();
       if (notesChanged || next.end !== prev.end) this.scheduler.setEnd(songEnd(next));
       if (this.loop === undefined && next.loop !== prev.loop) this.scheduler.setLoop(next.loop ?? null);
     }
@@ -274,11 +290,10 @@ function shape(song: Song): string {
     seed: song.seed,
     tempo: song.tempo,
     meter: song.meter,
-    patches: song.patches,
     nodes: song.nodes,
     automation: song.automation,
     master: { ...song.master, gain: undefined },
-    tracks: song.tracks.map(t => [t.id, t.patch]),
+    tracks: song.tracks.map(t => [t.id, song.patches[t.patch]?.type]),
     edges: song.edges.map(([from, to]) => [from, to]),
   });
 }

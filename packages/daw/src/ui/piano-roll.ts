@@ -245,7 +245,7 @@ export function createPianoRoll(store: Store, engine: Engine) {
     for (let key = Math.ceil(topKey); key >= low; key--) {
       const ky = y(key);
       const black = isBlackKey(key);
-      ctx.fillStyle = key === pressedKey ? theme.accent : black ? '#16181b' : '#d8dadd';
+      ctx.fillStyle = key === pressedKey || engine.held.has(key) ? theme.accent : black ? '#16181b' : '#d8dadd';
       ctx.fillRect(black ? 0 : 0, ky + 0.5, black ? width * 0.62 : width, keyHeight - 1);
       if (!black && key % 12 === 0 && keyHeight >= 7) {
         ctx.fillStyle = '#4a4f57';
@@ -277,6 +277,7 @@ export function createPianoRoll(store: Store, engine: Engine) {
     );
   });
   keys.element.addEventListener('wheel', e => wheel(e, keys), { passive: false });
+  engine.onHeld(() => keys.invalidate());
   keys.element.title = 'Click or drag to play the patch';
 
   // ---- velocity lane -----------------------------------------------------------------

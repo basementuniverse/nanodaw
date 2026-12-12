@@ -49,9 +49,7 @@ export class Scheduler {
       const entry = built.params.get(path);
       if (entry && points.length) this.lanes.set(path, new LaneScheduler(points, entry.params));
     }
-    for (const [path, entry] of built.params.entries) {
-      if (entry.synced && !this.lanes.has(path)) this.synced.push({ entry, last: entry.value });
-    }
+    this.refreshSynced();
     for (const t of built.tracks) if (t.track.mute) this.skip.add(t.track.id);
   }
 
@@ -90,6 +88,15 @@ export class Scheduler {
   public setEnd(end: Tick) {
     this.end = end;
     if (this.pass) this.pass.endTick = this.passEnd(this.scheduledTo);
+  }
+
+  /** Pick up values that became (or stopped being) tempo-synced */
+  public refreshSynced() {
+    const last = new Map(this.synced.map(s => [s.entry, s.last]));
+    this.synced = [];
+    for (const [path, entry] of this.built.params.entries) {
+      if (entry.synced && !this.lanes.has(path)) this.synced.push({ entry, last: last.get(entry) ?? entry.value });
+    }
   }
 
   /** Pick up changed notes: the next window starts from the first note not yet scheduled */

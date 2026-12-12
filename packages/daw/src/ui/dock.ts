@@ -1,25 +1,58 @@
 import type { Engine } from '../audio/engine';
+import type { LiveInput } from '../audio/live-input';
 import type { Store, View } from '../state/store';
 import { trackColour } from '../view/time-view';
 import { drag, el } from './dom';
 import { icon } from './icons';
+import { keyName } from '../view/grid';
+import { createPatchEditor } from './patch-editor';
 import { createPianoRoll } from './piano-roll';
 import { createRouting } from './routing';
 
-/** The bottom panel: piano roll and routing, as tabs, with a draggable top edge */
-export function createDock(store: Store, engine: Engine) {
+/** The bottom panel: piano roll, patch and routing, as tabs, with a draggable top edge */
+export function createDock(store: Store, engine: Engine, live: LiveInput) {
   const piano = createPianoRoll(store, engine);
+  const patch = createPatchEditor(store);
   const routing = createRouting(store);
 
   const tab = (id: View['dock'], label: string) =>
     el('button', { class: 'tab', text: label, data: { tab: id }, on: { click: () => store.setView({ dock: id }) } });
-  const tabs = [tab('piano', 'Piano roll'), tab('routing', 'Routing')];
+  const tabs = [tab('piano', 'Piano roll'), tab('patch', 'Patch'), tab('routing', 'Routing')];
   const trackLabel = el('span', { class: 'dock-track' });
   const ghosts = el(
     'button',
     { class: 'tool small', title: 'Show other tracks’ notes (G)', on: { click: () => store.setView({ ghosts: !store.view.ghosts }) } },
     icon('ghosts'),
   );
+  // Live input: the computer keyboard and MIDI devices play the selected track
+  const keyboard = el('button', {
+    class: 'tool text live',
+    title: 'Play the selected track from the computer keyboard (`): A–’ are the keys, Z X change octave, C V velocity',
+    on: { click: () => live.setKeyboard(!live.keyboard) },
+  });
+  const midi = el('button', { class: 'tool text live', on: { click: () => void live.connectMidi(true) } });
+  function renderLive() {
+    keyboard.classList.toggle('on', live.keyboard);
+    keyboard.textContent = live.keyboard ? `Keys ${keyName(live.base)} · vel ${live.velocity}` : 'Keys';
+    const names = live.devices.join(', ');
+    midi.textContent =
+      live.midi === 'on' ? (live.devices.length ? `MIDI · ${live.devices.length === 1 ? names : `${live.devices.length} inputs`}` : 'MIDI · no inputs') : live.midi === 'asking' ? 'MIDI…' : 'MIDI';
+    midi.title =
+      live.midi === 'on'
+        ? names
+          ? `Playing the selected track from ${names}`
+          : 'No MIDI inputs: plug one in'
+        : live.midi === 'denied'
+          ? 'Chrome was not allowed to use MIDI devices: allow it in the site settings, then click again'
+          : live.midi === 'unsupported'
+            ? 'This browser has no Web MIDI'
+            : 'Connect to MIDI keyboards (Chrome will ask)';
+    midi.classList.toggle('on', live.midi === 'on' && live.devices.length > 0);
+    midi.classList.toggle('error', live.midi === 'denied' || live.midi === 'unsupported');
+  }
+  live.onChange(renderLive);
+  renderLive();
+
   const handle = el('div', { class: 'dock-handle', title: 'Drag to resize' });
   handle.addEventListener('pointerdown', e => {
     const start = e.clientY;
@@ -28,13 +61,15 @@ export function createDock(store: Store, engine: Engine) {
   });
 
   const pianoPane = el('div', { class: 'dock-pane' }, piano.element);
+  const patchPane = el('div', { class: 'dock-pane' }, patch.element);
   const routingPane = el('div', { class: 'dock-pane' }, routing.element);
   const element = el(
     'section',
     { class: 'dock' },
     handle,
-    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), ghosts),
+    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), ghosts, keyboard, midi),
     pianoPane,
+    patchPane,
     routingPane,
   );
 
@@ -45,20 +80,23 @@ export function createDock(store: Store, engine: Engine) {
     for (const t of tabs) t.classList.toggle('on', t.dataset.tab === view.dock);
     pianoPane.hidden = view.dock !== 'piano';
     routingPane.hidden = view.dock !== 'routing';
+    patchPane.hidden = view.dock !== 'patch';
+    patch.element.hidden = view.dock !== 'patch';
     if (shown !== view.dock) {
       shown = view.dock;
       routing.setVisible(view.dock === 'routing');
+      if (view.dock === 'patch') patch.show();
     }
     const index = song.tracks.findIndex(t => t.id === view.selected);
     const track = song.tracks[index];
     trackLabel.textContent = track ? track.name : '';
     trackLabel.style.setProperty('--colour', track ? trackColour(index) : 'transparent');
-    trackLabel.hidden = view.dock !== 'piano';
+    trackLabel.hidden = view.dock === 'routing';
     ghosts.hidden = view.dock !== 'piano';
     ghosts.classList.toggle('on', view.ghosts);
   }
   store.subscribe(render);
   render();
 
-  return { element, piano, routing };
+  return { element, piano, patch, routing };
 }

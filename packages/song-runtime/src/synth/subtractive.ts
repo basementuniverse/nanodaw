@@ -1,4 +1,4 @@
-import type { Env, Lfo, LfoName, LfoTarget, Osc, OscName, SubtractivePatch } from '../format/types';
+import type { Env, Lfo, LfoName, LfoTarget, Osc, OscName, Rate, SubtractivePatch } from '../format/types';
 import type { ParamRegistry } from '../engine/params';
 import { midiToHz } from '../util/math';
 import { hash, stream } from '../util/random';
@@ -16,6 +16,9 @@ import { constant, gain, keep, lfoSource, noiseBuffer } from './sources';
 // start later. Filter modulation (envelope, key tracking, velocity, LFOs)
 // drives the biquad's `detune`, in cents, so it moves in octaves as on an
 // analog synth. Free LFOs run once per track; note LFOs restart per voice.
+//
+// The patch can be swapped while playing (`setPatch`): the next notes use it,
+// and its continuous values reach sounding notes through the controls.
 
 const OSCS: OscName[] = ['osc1', 'osc2', 'osc3'];
 const LFOS: LfoName[] = ['lfo1', 'lfo2'];
@@ -23,6 +26,14 @@ const STEAL_FADE = 0.005;
 const DRIFT_STEP = 1.7;
 
 type Dest = AudioNode | AudioParam;
+
+/** The free LFO chain: what to stop and disconnect when it's rebuilt */
+interface Chain {
+  key: string;
+  sources: AudioScheduledSourceNode[];
+  nodes: AudioNode[];
+  links: [AudioNode, Dest][];
+}
 
 class Voice {
   public sources: AudioScheduledSourceNode[] = [];
@@ -68,68 +79,121 @@ class Voice {
   }
 }
 
+/**
+ * Every continuous value of a patch, by control name ("filter.cutoff",
+ * "lfo1.rate", "lfo2.pitch"...). Registered as `${trackId}.${name}`.
+ */
+export function controlValues(patch: SubtractivePatch): [name: string, value: number | Rate][] {
+  const values: [string, number | Rate][] = [
+    ['filter.cutoff', patch.filter.cutoff],
+    ['filter.resonance', patch.filter.resonance ?? 0.7071],
+    ['amp.level', patch.amp.level],
+  ];
+  for (const name of OSCS) {
+    const osc = patch[name];
+    if (!osc) continue;
+    values.push([`${name}.level`, osc.level], [`${name}.detune`, osc.detune ?? 0], [`${name}.width`, osc.width ?? 0.5]);
+  }
+  for (const name of LFOS) {
+    const lfo = patch[name];
+    if (!lfo) continue;
+    values.push([`${name}.rate`, lfo.rate]);
+    for (const [target, amount] of lfo.to) values.push([`${name}.${target}`, amount]);
+  }
+  return values;
+}
+
+/** What the free (track-wide) LFO chain is built from; a change means rebuilding it */
+function freeChainKey(patch: SubtractivePatch): string {
+  return JSON.stringify(LFOS.map(n => patch[n] && (patch[n].mode ?? 'free') === 'free' && [patch[n].wave, patch[n].to.map(([t]) => t)]));
+}
+
 export class SubtractiveInstrument {
   /** Connect this to the track's channel */
-  public readonly output: AudioNode;
+  public readonly output: GainNode;
   private readonly input: GainNode;
+  private readonly level: GainNode;
   private readonly controls = new Map<string, ConstantSourceNode>();
   private readonly mods: Partial<Record<'pitch' | 'cutoff' | 'resonance' | `${OscName}.width` | `${OscName}.level`, GainNode>> = {};
   private minusHalf?: ConstantSourceNode;
   private voices: Voice[] = [];
-  private readonly maxVoices: number;
-  private readonly oscs: [OscName, Osc][];
+  private oscs: [OscName, Osc][] = [];
+  /** Long-lived sources this instrument started (controls, free LFOs), to stop on dispose */
+  private readonly owned: AudioScheduledSourceNode[] = [];
+  /** The free LFO chain between `level` and `output` */
+  private chain: Chain | null = null;
 
   public constructor(
     private readonly ctx: BaseAudioContext,
-    private readonly patch: SubtractivePatch,
+    private patch: SubtractivePatch,
     private readonly params: ParamRegistry,
     private readonly id: string,
     private readonly seed: number,
     start: number,
   ) {
-    this.maxVoices = Math.max(1, patch.voices ?? 8);
-    this.oscs = OSCS.filter(n => patch[n]).map(n => [n, patch[n]!]);
     this.input = ctx.createGain();
-
-    // Track-level controls
-    const f = patch.filter;
-    this.control('filter.cutoff', f.cutoff);
-    this.control('filter.resonance', f.resonance ?? 0.7071);
-    for (const [name, osc] of this.oscs) {
-      this.control(`${name}.level`, osc.level);
-      this.control(`${name}.detune`, osc.detune ?? 0);
-      if (osc.wave === 'pulse') this.control(`${name}.width`, osc.width ?? 0.5);
-    }
-    for (const name of LFOS) {
-      const lfo = patch[name];
-      if (!lfo) continue;
-      const rate = constant(ctx, 0, start);
-      this.controls.set(`${name}.rate`, rate);
-      params.addRate(`${id}.${name}.rate`, rate.offset, lfo.rate);
-      for (const [target, amount] of lfo.to) this.control(`${name}.${target}`, amount);
-    }
-
-    // Shared by every tremolo; made now so it's stopped with the song
-    if (LFOS.some(n => patch[n]?.to.some(([target]) => target === 'amp'))) this.half();
-
     // The output chain: level, then the track-wide tremolo and auto-pan
-    const level = gain(ctx, patch.amp.level);
-    params.add(`${id}.amp.level`, level.gain, patch.amp.level);
-    this.input.connect(level);
-    let out: AudioNode = level;
-    for (const name of LFOS) {
-      const lfo = patch[name];
-      if (!lfo || (lfo.mode ?? 'free') !== 'free') continue;
-      out = this.freeLfo(name, lfo, out, start);
-    }
-    this.output = out;
+    this.level = gain(ctx, patch.amp.level);
+    this.output = ctx.createGain();
+    this.input.connect(this.level);
+    params.add(`${id}.amp.level`, this.level.gain, patch.amp.level);
+    this.setPatch(patch, start);
   }
 
-  private control(name: string, value: number) {
-    const c = constant(this.ctx, 0);
-    this.controls.set(name, c);
-    this.params.add(`${this.id}.${name}`, c.offset, value);
-    return c;
+  /** The patch the next notes use */
+  public get current(): SubtractivePatch {
+    return this.patch;
+  }
+
+  /**
+   * Use a different or edited patch from now on. New controls are made for
+   * values the old patch didn't have, and the free LFO chain is rebuilt if
+   * its shape changed. The caller sets the values (they're in the registry).
+   */
+  public setPatch(patch: SubtractivePatch, time = this.ctx.currentTime) {
+    this.patch = patch;
+    this.oscs = OSCS.filter(n => patch[n]).map(n => [n, patch[n]!]);
+    for (const [name, value] of controlValues(patch)) {
+      // The level isn't a control: it's the output gain itself
+      if (this.controls.has(name) || name === 'amp.level') continue;
+      const c = this.own(constant(this.ctx, 0, time));
+      this.controls.set(name, c);
+      if (name.endsWith('.rate')) this.params.addRate(`${this.id}.${name}`, c.offset, value);
+      else this.params.add(`${this.id}.${name}`, c.offset, value as number);
+    }
+    // Shared by every tremolo
+    if (LFOS.some(n => patch[n]?.to.some(([target]) => target === 'amp'))) this.half();
+    if (this.chain?.key !== freeChainKey(patch)) this.buildChain(time);
+  }
+
+  private own<T extends AudioScheduledSourceNode>(source: T): T {
+    this.owned.push(source);
+    return source;
+  }
+
+  /** (Re)build the free LFO chain from `level` to `output` */
+  private buildChain(time: number) {
+    if (this.chain) {
+      for (const s of this.chain.sources) stopSafely(s, time);
+      for (const n of this.chain.nodes) n.disconnect();
+      for (const [from, to] of this.chain.links) from.disconnect(to as AudioParam);
+      this.level.disconnect();
+    }
+    const chain: Chain = { key: freeChainKey(this.patch), sources: [], nodes: [], links: [] };
+    let out: AudioNode = this.level;
+    for (const name of LFOS) {
+      const lfo = this.patch[name];
+      if (!lfo || (lfo.mode ?? 'free') !== 'free') continue;
+      out = this.freeLfo(name, lfo, out, time, chain);
+    }
+    out.connect(this.output);
+    this.chain = chain;
+  }
+
+  /** Stop everything this instrument started */
+  public dispose(time = this.ctx.currentTime) {
+    for (const s of this.owned) stopSafely(s, time);
+    for (const s of this.chain?.sources ?? []) stopSafely(s, time);
   }
 
   private ctl(name: string): ConstantSourceNode {
@@ -137,7 +201,7 @@ export class SubtractiveInstrument {
   }
 
   private half(): ConstantSourceNode {
-    return (this.minusHalf ??= constant(this.ctx, -0.5));
+    return (this.minusHalf ??= this.own(constant(this.ctx, -0.5)));
   }
 
   private mod(name: keyof SubtractiveInstrument['mods']): GainNode {
@@ -145,37 +209,48 @@ export class SubtractiveInstrument {
   }
 
   /** A free-running LFO, shared by all voices. Returns the end of the output chain. */
-  private freeLfo(name: LfoName, lfo: Lfo, chainEnd: AudioNode, start: number): AudioNode {
+  private freeLfo(name: LfoName, lfo: Lfo, chainEnd: AudioNode, start: number, chain: Chain): AudioNode {
     const ctx = this.ctx;
     const rand = stream(this.seed, this.id, name);
     const src = lfoSource(ctx, lfo.wave, hash(this.seed, this.id, name));
-    const scale = src.rateScale === 1 ? null : gain(ctx, src.rateScale);
+    // Everything made here is torn down if the chain is rebuilt
+    const made = <T extends AudioNode>(node: T): T => {
+      chain.nodes.push(node);
+      return node;
+    };
+    // Controls also feed voices, so only their links into the chain are undone
+    const link = (from: AudioNode, to: Dest) => {
+      from.connect(to as AudioParam);
+      chain.links.push([from, to]);
+    };
+    made(src.output);
+    const scale = src.rateScale === 1 ? null : made(gain(ctx, src.rateScale));
     if (scale) {
-      this.ctl(`${name}.rate`).connect(scale);
+      link(this.ctl(`${name}.rate`), scale);
       scale.connect(src.rate);
-    } else this.ctl(`${name}.rate`).connect(src.rate);
+    } else link(this.ctl(`${name}.rate`), src.rate);
+    chain.sources.push(keep(src.source));
     // A random phase: start part of a cycle early
-    keep(src.source);
     if (src.source instanceof AudioBufferSourceNode) src.source.start(start, rand() * src.source.buffer!.duration);
     else src.source.start(Math.max(0, start - rand() / Math.max(0.01, this.params.get(`${this.id}.${name}.rate`)!.value)));
 
     let out = chainEnd;
     for (const [target] of lfo.to) {
-      const amount = gain(ctx, 0);
-      this.ctl(`${name}.${target}`).connect(amount.gain);
+      const amount = made(gain(ctx, 0));
+      link(this.ctl(`${name}.${target}`), amount.gain);
       if (target === 'amp') {
         // gain = 1 + amount·(lfo − 1)/2, from 1 down to 1 − amount
-        const uni = ctx.createGain();
-        const halfLfo = gain(ctx, 0.5);
+        const uni = made(ctx.createGain());
+        const halfLfo = made(gain(ctx, 0.5));
         src.output.connect(halfLfo).connect(uni);
-        this.half().connect(uni);
+        link(this.half(), uni);
         uni.connect(amount);
-        const tremolo = ctx.createGain();
+        const tremolo = made(ctx.createGain());
         amount.connect(tremolo.gain);
         out.connect(tremolo);
         out = tremolo;
       } else if (target === 'pan') {
-        const panner = ctx.createStereoPanner();
+        const panner = made(ctx.createStereoPanner());
         panner.pan.value = 0;
         src.output.connect(amount).connect(panner.pan);
         out.connect(panner);
@@ -183,7 +258,7 @@ export class SubtractiveInstrument {
       } else {
         src.output.connect(amount);
         const dest = this.mod(target);
-        if (target === 'cutoff') amount.connect(gain(ctx, 1200)).connect(dest);
+        if (target === 'cutoff') amount.connect(made(gain(ctx, 1200))).connect(dest);
         else amount.connect(dest);
       }
     }
@@ -196,11 +271,12 @@ export class SubtractiveInstrument {
     // Forget voices that have finished
     this.voices = this.voices.filter(v => v.stopTime > time);
 
-    if (this.maxVoices === 1 && this.voices.length) {
+    const maxVoices = Math.max(1, patch.voices ?? 8);
+    if (maxVoices === 1 && this.voices.length) {
       const current = this.voices[this.voices.length - 1];
       if (current.end > time && !current.ended) return this.legato(current, time, key, end);
     }
-    while (this.voices.length >= this.maxVoices) {
+    while (this.voices.length >= maxVoices) {
       const oldest = this.voices.shift()!;
       this.kill(oldest, time);
     }
@@ -490,4 +566,12 @@ function attack(param: AudioParam, time: number, peak: number, env: Env, base = 
 function release(param: AudioParam, time: number, seconds: number, base = 0) {
   param.cancelAndHoldAtTime(time);
   param.setTargetAtTime(base, time, Math.max(0.002, seconds / 4));
+}
+
+function stopSafely(source: AudioScheduledSourceNode, time: number) {
+  try {
+    source.stop(time);
+  } catch {
+    // Never started, or already stopped
+  }
 }

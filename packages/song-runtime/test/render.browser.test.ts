@@ -232,17 +232,65 @@ describe('SongPlayer (live)', () => {
     player.setSolo([]);
     expect(skipped()).toEqual(['echo']);
 
-    // A patch change rebuilds, keeps playing, and keeps the solo
+    // An effect change rebuilds, keeps playing, and keeps the solo
     player.setSolo(['lead']);
     const before = player.position;
-    const lead2 = { ...edited.patches.lead, glide: 0.05 } as SubtractivePatch;
-    player.update({ ...edited, patches: { ...edited.patches, lead: lead2 } });
+    const [nodeId, node] = Object.entries(edited.nodes)[0];
+    player.update({ ...edited, nodes: { ...edited.nodes, [nodeId]: { ...node, mix: 0.5 } } });
     expect(internals()).not.toBe(built);
     expect(player.playing).toBe(true);
     expect(player.position).toBeGreaterThanOrEqual(before);
     expect(skipped()).toEqual(['echo']);
     expect(internals().tracks[0].mute.gain.value).toBe(1);
     expect(internals().tracks[1].mute.gain.value).toBe(0);
+    player.dispose();
+    await ctx.close();
+  });
+
+  it('applies patch edits live: values, new oscillators and LFOs, synced rates', async () => {
+    const ctx = new AudioContext();
+    await ctx.resume();
+    while (ctx.currentTime < 0.05) await new Promise(r => setTimeout(r, 20));
+    const song = smallSong();
+    const player = new SongPlayer(ctx);
+    player.load(song);
+    player.play();
+    const internals = () => (player as unknown as { built: import('../src/graph/build').BuiltSong }).built;
+    const built = internals();
+    const lead = song.patches.lead as SubtractivePatch;
+
+    // A value: no rebuild, and the registry has it (cutoff is automated in this song, so use resonance)
+    const p1: SubtractivePatch = { ...lead, filter: { ...lead.filter, resonance: 4 } };
+    player.update({ ...song, patches: { ...song.patches, lead: p1 } });
+    expect(internals()).toBe(built);
+    expect(built.params.get('lead.filter.resonance')!.value).toBe(4);
+    expect(built.tracks[0].instrument.current).toBe(p1);
+
+    // Automated values keep following their lane
+    player.update({ ...song, patches: { ...song.patches, lead: { ...p1, filter: { ...p1.filter, cutoff: 5000 } } } });
+    expect(built.params.get('lead.filter.cutoff')!.value).not.toBe(5000);
+
+    // A third oscillator, a different free LFO, and a synced rate
+    const p2: SubtractivePatch = {
+      ...p1,
+      osc3: { wave: 'pulse', level: 0.3, width: 0.2 },
+      lfo2: { wave: 'random', rate: '1/4', to: [['pan', 0.5], ['amp', 0.3]] },
+    };
+    player.update({ ...song, patches: { ...song.patches, lead: p2 } });
+    expect(internals()).toBe(built);
+    expect(built.params.get('lead.osc3.width')!.value).toBe(0.2);
+    // 120 bpm: a quarter-note cycle is 2 Hz
+    expect(built.params.get('lead.lfo2.rate')!.value).toBeCloseTo(2);
+    expect(built.params.get('lead.lfo2.rate')!.synced?.value).toBe('1/4');
+    player.update({ ...song, patches: { ...song.patches, lead: { ...p2, lfo2: { ...p2.lfo2!, rate: 0.5 } } } });
+    expect(built.params.get('lead.lfo2.rate')!.synced).toBeUndefined();
+    expect(built.params.get('lead.lfo2.rate')!.value).toBe(0.5);
+
+    // Notes keep playing through all of it
+    player.noteOn('lead', 64, 100);
+    await new Promise(r => setTimeout(r, 300));
+    player.noteOff('lead', 64);
+    expect(player.playing).toBe(true);
     player.dispose();
     await ctx.close();
   });

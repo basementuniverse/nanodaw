@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { newSong, setBpm, setGraphPositions, setMasterGain, updateTrack } from '../src/state/edits';
+import type { SubtractivePatch } from '@basementuniverse/song-runtime';
+import {
+  addPatch,
+  BASIC_PATCH,
+  deletePatch,
+  freePatchName,
+  newSong,
+  renamePatch,
+  setBpm,
+  setGraphPositions,
+  setIn,
+  setMasterGain,
+  setPatchValue,
+  updateTrack,
+} from '../src/state/edits';
 import { Store, type Change } from '../src/state/store';
 
 describe('Store', () => {
@@ -82,5 +96,61 @@ describe('edits', () => {
   it('keeps graph positions in song.ui alongside anything else there', () => {
     const song = setGraphPositions({ ...newSong(), ui: { other: 1 } }, { t1: [10, 20] });
     expect(song.ui).toEqual({ other: 1, graph: { t1: [10, 20] } });
+  });
+});
+
+describe('patch edits', () => {
+  const twoTracks = () => {
+    const song = newSong();
+    return { ...song, tracks: [song.tracks[0], { ...song.tracks[0], id: 't2', name: 'Two' }] };
+  };
+
+  it('copies only along the path, and deletes with undefined', () => {
+    const value = { a: { b: 1, c: [1, 2, 3] }, d: { e: 2 } };
+    const next = setIn(value, ['a', 'b'], 5);
+    expect(next.a.b).toBe(5);
+    expect(next.d).toBe(value.d);
+    expect(next.a.c).toBe(value.a.c);
+    expect(setIn(value, ['a', 'b'], 1)).toBe(value);
+    expect(setIn(value, ['a', 'c', 1], undefined).a.c).toEqual([1, 3]);
+    expect('b' in setIn(value, ['a', 'b'], undefined).a).toBe(false);
+    expect(setIn(value, ['a', 'x'], undefined)).toBe(value);
+  });
+
+  it('sets a patch value, and ignores patches that do not exist', () => {
+    const song = newSong();
+    const name = song.tracks[0].patch;
+    const next = setPatchValue(song, name, ['filter', 'cutoff'], 500);
+    expect((next.patches[name] as SubtractivePatch).filter.cutoff).toBe(500);
+    expect(next.tracks).toBe(song.tracks);
+    expect(setPatchValue(song, 'nope', ['filter', 'cutoff'], 500)).toBe(song);
+  });
+
+  it('names new patches without clashing', () => {
+    const song = addPatch(addPatch(newSong(), 'pad', BASIC_PATCH), 'pad 2', BASIC_PATCH);
+    expect(freePatchName(song, 'lead')).toBe('lead');
+    expect(freePatchName(song, 'pad')).toBe('pad 3');
+    expect(freePatchName(song, 'pad 2')).toBe('pad 3');
+  });
+
+  it('adds a patch for a track, and renames one with every track that uses it', () => {
+    const song = twoTracks();
+    const old = song.tracks[0].patch;
+    const added = addPatch(song, 'copy', BASIC_PATCH, 't2');
+    expect(added.tracks[1].patch).toBe('copy');
+    expect(added.tracks[0].patch).toBe(old);
+
+    const renamed = renamePatch(song, old, 'warm');
+    expect(renamed.tracks.map(t => t.patch)).toEqual(['warm', 'warm']);
+    expect(Object.keys(renamed.patches)[0]).toBe('warm');
+    expect(old in renamed.patches).toBe(false);
+    // Not onto a name that's taken
+    expect(renamePatch(added, old, 'copy')).toBe(added);
+  });
+
+  it('deletes only patches no track uses', () => {
+    const song = addPatch(twoTracks(), 'spare', BASIC_PATCH);
+    expect(deletePatch(song, song.tracks[0].patch)).toBe(song);
+    expect('spare' in deletePatch(song, 'spare').patches).toBe(false);
   });
 });

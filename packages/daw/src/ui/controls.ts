@@ -11,6 +11,24 @@ export const linear = (min: number, max: number): Scale => ({
   toPos: value => (value - min) / (max - min),
 });
 
+/** Equal ratios per step: frequencies, rates */
+export const logScale = (min: number, max: number): Scale => ({
+  toValue: pos => min * Math.pow(max / min, pos),
+  toPos: value => Math.log(Math.max(min, value) / min) / Math.log(max / min),
+});
+
+/** Fine near `min`, coarse near `max`: times, small amounts */
+export const curveScale = (min: number, max: number, power = 3): Scale => ({
+  toValue: pos => min + Math.pow(Math.max(0, pos), power) * (max - min),
+  toPos: value => Math.pow(Math.max(0, (value - min) / (max - min)), 1 / power),
+});
+
+/** Centred on 0, fine near the middle: −max to max */
+export const bipolarScale = (max: number, power = 2): Scale => ({
+  toValue: pos => Math.sign(pos - 0.5) * Math.pow(Math.abs(pos - 0.5) * 2, power) * max,
+  toPos: value => 0.5 + (Math.sign(value) * Math.pow(Math.min(1, Math.abs(value) / max), 1 / power)) / 2,
+});
+
 /**
  * Gain as a fader moves: −∞ at the bottom, 0 dB about four fifths of the
  * way up, +6 dB at the top; most of the travel is near unity, where it

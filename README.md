@@ -2,7 +2,7 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-Phase 1 (runtime and format) and phase 2 (the DAW shell) are built. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
+Phases 1 to 3 are built: the runtime and format, the DAW shell, and the patch editor with live input. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
 
 ## Packages
 
@@ -34,7 +34,7 @@ npm run playground       # http://localhost:5180: play songs live, mute tracks, 
 
 It prints the peak, the RMS, the loudest 400 ms and the largest sample-to-sample step.
 
-## The DAW (phase 2)
+## The DAW
 
 Open it with `npm run daw`. It starts with your last session, or with Brandenburg 6.
 
@@ -52,6 +52,20 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - notes for the selected track, with the other tracks faintly behind, and a velocity lane;
   - hover a note for its pitch, position, length and velocity;
   - click a note or a key to hear it.
+- **Patch** (a dock tab): the selected track's patch, as panels of knobs.
+  - **Panels:**
+    - three oscillators, each with wave, level, octave, semitone, fine tune, pulse width and unison;
+    - filter: type, slope, cutoff, resonance, key tracking, velocity, and an envelope;
+    - amp: envelope, level and velocity, plus voices, glide and drift;
+    - two LFOs: free or per note, rate in Hz or synced to the tempo, delay and fade, and any number of targets.
+  - **Editing:**
+    - drag a knob up or down (Shift for fine), or use the wheel or the arrow keys; double-click resets it;
+    - edits apply while the song plays, to notes already sounding as well as new ones;
+    - the round light on a panel turns that part on or off.
+  - **Patch management:** the header picks the track's patch and renames it. New and Duplicate give the track a patch of its own, and Remove unused deletes patches no track plays. It warns when a patch is shared, since edits change every track that uses it.
+- **Live input:** play the selected track from the computer keyboard or a MIDI keyboard. Notes go through the song's effects, and you can play along while the song plays.
+  - **Keys** (or the <code>`</code> key) turns the computer keyboard into a piano. A to ’ are C to F, with W, E, T, Y, U, O and P as the black keys. Z and X change octave; C and V change velocity. While it's on, those letters play notes instead of their shortcuts.
+  - **MIDI** connects to MIDI keyboards; Chrome asks the first time. After that it reconnects by itself, and it picks up devices you plug in later. Ports that carry a controller's DAW messages (the Launchkey's InControl port) are left alone.
 - **Routing:** tracks, effects and master as a graph (with [graph-builder](https://github.com/basementuniverse/graph-builder)), with each track's sends listed on it. Hover an edge for its level. You can move nodes, and their positions are saved in the song's `ui` field. Adding effects and rewiring come in phase 6.
 - **Undo and redo** cover every change to the song. A fader drag is one step.
 - **Shortcuts:**
@@ -68,10 +82,11 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
   | Ctrl+S, Ctrl+Shift+S | Save, save as |
   | Ctrl+O | Open |
+  | <code>`</code> | Computer keyboard on or off |
 
   In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
 
-Edits go to the runtime through `SongPlayer.update(song)`. Levels, pans, mutes, sends and notes change in place while the song plays. Other edits, such as patch, effect, routing or tempo changes, rebuild the song and carry on from the same place.
+Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track plays), levels, pans, mutes, sends and notes change in place while the song plays. Other edits, such as effect, routing, tempo or automation changes, rebuild the song and carry on from the same place.
 
 ## Using the runtime in a game
 
@@ -90,7 +105,7 @@ Other entry points:
 - `validateSong(song)` returns every problem it finds without throwing.
 - `parseSong(json)` migrates and validates the song, and throws a `SongError` if it's invalid.
 - `stringifySong(song)` writes song JSON that's easy to read and diff.
-- `player.update(song)` applies an edited song while it plays; `player.setSolo(ids)` solos tracks.
+- `player.update(song)` applies an edited song while it plays, patch edits included; `player.setSolo(ids)` solos tracks.
 - `player.position` is the position you hear, allowing for output latency, so it can drive visuals.
 
 ## How it works
@@ -116,10 +131,12 @@ Other entry points:
 ## Known limitations
 
 - **Bell:** the Portal game's bell was FM. Until the FM voice (phase 8) it's a subtractive stand-in, so Ave Maria and Brandenburg 2 won't sound quite like the game.
-- **CPU:** Brandenburg 6 renders at about 6× real time on one core. Live playback would use roughly 15% of a core; the convolution tail moves to a background thread live, so slightly less in practice. Most of the cost is per-node overhead in the voices. The planned fix fits the patch-editor phase: parameters with no automation and no LFO get fixed values on each voice instead of a shared control signal.
+- **CPU:** Brandenburg 6 renders at about 6× real time on one core. Live playback would use roughly 15% of a core; the convolution tail moves to a background thread live, so slightly less in practice. Most of the cost is per-node overhead in the voices. Giving each voice fixed values in place of the shared control signals was tried in phase 3 and made no measurable difference (63 s of Brandenburg 6 rendered in 13 to 14.5 s either way), so the shared signals stay: they're what let patch edits reach sounding notes.
 - **Pan LFOs:** a per-note (`mode: 'note'`) pan LFO is ignored. Pan LFOs are track-wide.
 - **Automating synced values:** automating a tempo-synced value (`delay.time`, `lfo1.rate`) takes seconds or Hz and overrides the sync.
 - **Render repeatability:** two renders of the same song match to within about 1e-5 (−100 dB), not exactly. That's Chrome's convolver and compressor; everything the runtime randomises is seeded.
 - **Limiter:** Chrome's `DynamicsCompressorNode` adds its own make-up gain, so the limiter removes it again and catches overshoot with a soft clipper.
-- **Rebuilds:** an edit that rebuilds the song while it plays (a patch change, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
+- **Rebuilds:** an edit that rebuilds the song while it plays (an effect change, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
+- **Structural patch edits:** turning a free LFO on or off, or changing its wave or targets, rebuilds that track's LFO chain, which can click on notes that are sounding. Other patch edits are smooth.
+- **Launchkey knobs:** the keys play notes (and so do the pads, when they send notes), but the knobs do nothing yet. Mapping them is MIDI learn, in phase 6.
 - **graph-builder:** version 1.7's ESM build exports only the `GraphBuilder` class, not the enums its types declare (`PortType`, `PortSide` and so on). The DAW uses their string values instead. Only one graph-builder can run on a page, because of how its input manager works.

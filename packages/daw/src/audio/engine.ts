@@ -21,6 +21,9 @@ export class Engine {
   private playedFrom: Tick = 0;
   /** The last error from loading the song, if it failed */
   public error: string | null = null;
+  /** Keys sounding from previews and live input, with how many sources hold each */
+  public readonly held = new Map<number, number>();
+  private heldListeners = new Set<() => void>();
 
   public constructor(private readonly store: Store) {
     store.subscribe(changes => this.sync(changes));
@@ -151,14 +154,30 @@ export class Engine {
     if (this.playing) this.play(tick);
   }
 
-  /** Play a note on a track now, for previews (piano roll keys, later the Launchkey) */
+  /** Play a note on a track now: previews, the computer keyboard, MIDI input */
   public noteOn(trackId: string, key: number, velocity = 100) {
     const player = this.start();
     if (!this.error) player.noteOn(trackId, key, velocity);
+    this.held.set(key, (this.held.get(key) ?? 0) + 1);
+    this.heldChanged();
   }
 
   public noteOff(trackId: string, key: number) {
     if (!this.error) this.player?.noteOff(trackId, key);
+    const count = (this.held.get(key) ?? 0) - 1;
+    if (count > 0) this.held.set(key, count);
+    else this.held.delete(key);
+    this.heldChanged();
+  }
+
+  /** Called when the set of held keys changes */
+  public onHeld(listener: () => void): () => void {
+    this.heldListeners.add(listener);
+    return () => this.heldListeners.delete(listener);
+  }
+
+  private heldChanged() {
+    for (const l of this.heldListeners) l();
   }
 
   /** Peak levels on the master bus since the last call */

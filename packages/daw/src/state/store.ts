@@ -12,7 +12,7 @@ export interface View {
   looping: boolean;
   /** Scroll to keep the playhead in view */
   follow: boolean;
-  dock: 'piano' | 'routing';
+  dock: 'piano' | 'patch' | 'routing';
   /** Height of the bottom dock, in CSS pixels */
   dockHeight: number;
   /** Show other tracks' notes faintly in the piano roll */
