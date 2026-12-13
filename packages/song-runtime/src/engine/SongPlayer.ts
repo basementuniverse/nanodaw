@@ -1,5 +1,6 @@
 import { parseSong } from '../format/migrate';
-import type { Rate, Song, Tick } from '../format/types';
+import type { Duration, Rate, Song, Tick } from '../format/types';
+import { fxShape, fxValues } from '../fx';
 import { buildSong, trackNotes, type BuiltSong } from '../graph/build';
 import { controlValues } from '../synth/subtractive';
 import { Scheduler, songEnd } from './scheduler';
@@ -67,9 +68,10 @@ export class SongPlayer {
   /**
    * Apply an edited version of the loaded song. Changes to patches (and
    * which patch a track uses), track gain, pan, mute, notes and transpose,
-   * send levels and master gain apply at once, without a gap; patch values
-   * reach notes that are already sounding. Anything else (effects, routing,
-   * tempo, automation) rebuilds the song and carries on from the same
+   * send levels, effect values, automation and master gain apply at once,
+   * without a gap; patch values reach notes that are already sounding.
+   * Anything else (adding or removing effects, routing, an effect's
+   * structure, tempo) rebuilds the song and carries on from the same
    * position.
    */
   public update(input: Song | string | unknown): this {
@@ -88,13 +90,21 @@ export class SongPlayer {
     const now = this.ctx.currentTime;
     const tick = this.playing ? this.position : 0;
     let resync = false;
-    const set = (path: string, raw: number | Rate) => {
+    // Lanes that are gone leave their params where the automation left them: set them back
+    const released = new Set<string>();
+    if (next.automation !== prev.automation) {
+      for (const [path, points] of Object.entries(prev.automation ?? {})) {
+        if (points.length && !next.automation?.[path]?.length) released.add(path);
+      }
+      this.scheduler?.setAutomation(next.automation, now);
+    }
+    const set = (path: string, raw: number | Duration | Rate) => {
       const entry = built.params.get(path);
       if (!entry || next.automation?.[path]?.length) return;
       const wasSynced = entry.synced?.value;
       const value = built.params.resolve(entry, raw, tick);
       if (entry.synced?.value !== wasSynced) resync = true;
-      if (entry.value === value) return;
+      if (entry.value === value && !released.has(path)) return;
       entry.value = value;
       for (const p of entry.params) {
         p.cancelScheduledValues(now);
@@ -109,11 +119,8 @@ export class SongPlayer {
       const patch = next.patches[track.patch];
       if (patch !== runtime.instrument.current) {
         runtime.instrument.setPatch(patch, now);
-        for (const [name, value] of controlValues(patch)) set(`${track.id}.${name}`, value);
         resync = true;
       }
-      set(`${track.id}.gain`, track.gain ?? 1);
-      set(`${track.id}.pan`, track.pan ?? 0);
       if (!!track.mute !== !!old.mute) {
         if (track.mute) this.muted.add(track.id);
         else this.muted.delete(track.id);
@@ -123,8 +130,7 @@ export class SongPlayer {
         notesChanged = true;
       }
     });
-    for (const [from, to, level] of next.edges) set(`${from}>${to}`, level ?? 1);
-    set('master.gain', next.master?.gain ?? 1);
+    for (const [path, value] of liveValues(next)) set(path, value);
     built.song = next;
 
     if (this.scheduler) {
@@ -290,10 +296,23 @@ function shape(song: Song): string {
     seed: song.seed,
     tempo: song.tempo,
     meter: song.meter,
-    nodes: song.nodes,
-    automation: song.automation,
+    nodes: Object.entries(song.nodes).map(([id, def]) => [id, fxShape(def)]),
     master: { ...song.master, gain: undefined },
     tracks: song.tracks.map(t => [t.id, song.patches[t.patch]?.type]),
     edges: song.edges.map(([from, to]) => [from, to]),
   });
+}
+
+/** Every value `update` can change in place, by its param path */
+function liveValues(song: Song): [path: string, value: number | Duration | Rate][] {
+  const values: [string, number | Duration | Rate][] = [];
+  for (const track of song.tracks) {
+    values.push([`${track.id}.gain`, track.gain ?? 1], [`${track.id}.pan`, track.pan ?? 0]);
+    const patch = song.patches[track.patch];
+    if (patch) for (const [name, value] of controlValues(patch)) values.push([`${track.id}.${name}`, value]);
+  }
+  for (const [id, def] of Object.entries(song.nodes)) for (const [name, value] of fxValues(def)) values.push([`${id}.${name}`, value]);
+  for (const [from, to, level] of song.edges) values.push([`${from}>${to}`, level ?? 1]);
+  values.push(['master.gain', song.master?.gain ?? 1]);
+  return values;
 }

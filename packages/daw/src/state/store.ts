@@ -14,7 +14,7 @@ export interface View {
   looping: boolean;
   /** Scroll to keep the playhead in view */
   follow: boolean;
-  dock: 'piano' | 'patch' | 'routing';
+  dock: 'piano' | 'patch' | 'routing' | 'automation';
   /** Height of the bottom dock, in CSS pixels */
   dockHeight: number;
   /** Show other tracks' notes faintly in the piano roll */
@@ -25,6 +25,10 @@ export interface View {
   grid: Grid;
   /** The piano roll's pencil: drag in empty space draws a note, click a note deletes it */
   draw: boolean;
+  /** The automation lane in focus (a param path) */
+  lane: string | null;
+  /** The node shown in the routing inspector */
+  node: string | null;
 }
 
 export interface FileInfo {
@@ -59,6 +63,8 @@ export const DEFAULT_VIEW: View = {
   notes: new Set(),
   grid: 'auto',
   draw: false,
+  lane: null,
+  node: null,
 };
 
 /**

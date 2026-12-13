@@ -5,6 +5,7 @@ import { DEMO_SONGS, downloadSong, openDemo, openSong, pickFile, saveSong } from
 import type { Store } from '../state/store';
 import { formatPosition, formatTime } from '../view/grid';
 import { Fader, faderGain, formatDb } from './controls';
+import { bindParam } from './param-menu';
 import { el } from './dom';
 import { icon } from './icons';
 import { showError } from './dialogs';
@@ -110,6 +111,7 @@ export function createTransport(store: Store, engine: Engine) {
   });
   const meterBars = [el('div', { class: 'meter-bar' }), el('div', { class: 'meter-bar' })];
   const meterEl = el('div', { class: 'meter', title: 'Master peak level' }, ...meterBars.map(b => el('div', { class: 'meter-channel' }, b)));
+  bindParam(masterFader.element, 'master.gain');
   const master = el('div', { class: 'master' }, el('span', { class: 'label', text: 'Master' }), masterFader.element, meterEl);
 
   const element = el(

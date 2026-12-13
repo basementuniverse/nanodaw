@@ -34,7 +34,7 @@ export class LaneScheduler {
   private last = 0;
 
   public constructor(
-    private readonly points: AutoPoint[],
+    public readonly points: AutoPoint[],
     private readonly params: AudioParam[],
   ) {}
 

@@ -33,6 +33,8 @@ export class LiveInput {
   private held = new Map<string, { track: string; key: number }>();
   private access: MIDIAccess | null = null;
   private listeners = new Set<() => void>();
+  /** Control changes (knobs, faders) go here: MIDI learn */
+  public onControl: ((channel: number, cc: number, value: number) => void) | null = null;
 
   public constructor(
     private readonly store: Store,
@@ -164,5 +166,6 @@ export class LiveInput {
     if (kind === 0x90 && data[2] > 0) this.noteOn(source, data[1], data[2]);
     else if (kind === 0x80 || kind === 0x90) this.noteOff(source);
     else if (kind === 0xb0 && (data[1] === 123 || data[1] === 120)) this.releaseAll(k => k.startsWith(`midi:${port}:`));
+    else if (kind === 0xb0 && data.length > 2) this.onControl?.(channel, data[1], data[2]);
   }
 }

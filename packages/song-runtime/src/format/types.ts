@@ -200,7 +200,9 @@ export interface Lfo {
 
 // ---- effects ----------------------------------------------------------
 
-export type FxNode = BusFx | DelayFx | ReverbFx | ChorusFx;
+export type FxNode = BusFx | DelayFx | ReverbFx | ChorusFx | FilterFx | EqFx | DriveFx | CompressorFx | PhaserFx;
+
+export type FxType = FxNode['type'];
 
 export interface BusFx {
   type: 'bus';
@@ -247,6 +249,83 @@ export interface ChorusFx {
   delay?: number;
   /** Delay lines, spread across the stereo field; 3 by default */
   voices?: number;
+  /** 0.5 by default */
+  mix?: number;
+}
+
+/** A filter, with an optional LFO on the cutoff: the slow analog sweep */
+export interface FilterFx {
+  type: 'filter';
+  mode: 'lowpass' | 'highpass' | 'bandpass';
+  /** dB per octave; 12 by default */
+  slope?: 12 | 24;
+  /** Hz */
+  cutoff: number;
+  /** Q; 0.7 by default */
+  resonance?: number;
+  /** Sweeps the cutoff: depth in octaves either side */
+  lfo?: { wave?: 'sine' | 'triangle'; rate: Rate; depth: number };
+  /** 1 by default */
+  mix?: number;
+}
+
+/** Three bands: low and high shelves, and a bell in the middle. Gains in dB */
+export interface EqFx {
+  type: 'eq';
+  low?: number;
+  /** Hz; 200 by default */
+  lowFreq?: number;
+  mid?: number;
+  /** Hz; 1000 by default */
+  midFreq?: number;
+  /** 0.8 by default */
+  midQ?: number;
+  high?: number;
+  /** Hz; 5000 by default */
+  highFreq?: number;
+}
+
+/** Soft saturation, like an overdriven tape or valve stage */
+export interface DriveFx {
+  type: 'drive';
+  /** Input gain into the saturation, 1 (clean) to 50 */
+  drive: number;
+  /** Low-pass after the saturation, Hz; 12000 by default */
+  tone?: number;
+  /** Output level; 1 by default */
+  level?: number;
+  /** 1 by default */
+  mix?: number;
+}
+
+/** The built-in compressor */
+export interface CompressorFx {
+  type: 'compressor';
+  /** dBFS */
+  threshold: number;
+  ratio: number;
+  /** Seconds; 0.01 by default */
+  attack?: number;
+  /** Seconds; 0.25 by default */
+  release?: number;
+  /** dB; 6 by default */
+  knee?: number;
+  /** Linear make-up gain; 1 by default */
+  gain?: number;
+}
+
+/** All-pass stages swept by an LFO, with feedback */
+export interface PhaserFx {
+  type: 'phaser';
+  rate: Rate;
+  /** 0 to 1: how far the sweep goes (up to two octaves either side) */
+  depth: number;
+  /** Centre of the sweep, Hz; 800 by default */
+  frequency?: number;
+  /** 2, 4, 6 or 8; 4 by default */
+  stages?: number;
+  /** 0 to 0.9; 0.3 by default */
+  feedback?: number;
   /** 0.5 by default */
   mix?: number;
 }

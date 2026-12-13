@@ -99,6 +99,31 @@ export class Scheduler {
     }
   }
 
+  /**
+   * Pick up changed automation while playing: new and edited lanes take
+   * over from `time`; a lane that's gone stops there, holding its value (the
+   * caller sets the song's value back).
+   */
+  public setAutomation(automation: Song['automation'], time: number) {
+    const next = automation ?? {};
+    for (const [path, lane] of this.lanes) {
+      if (next[path]?.length) continue;
+      lane.hold(time);
+      this.lanes.delete(path);
+    }
+    for (const [path, points] of Object.entries(next)) {
+      const entry = this.built.params.get(path);
+      if (!entry || !points.length || this.lanes.get(path)?.points === points) continue;
+      const lane = new LaneScheduler(points, entry.params);
+      this.lanes.set(path, lane);
+      if (this.pass && !this.finished) {
+        lane.begin(this.tickAt(time), time, this.timeOf);
+        lane.advance(this.scheduledTo);
+      }
+    }
+    this.refreshSynced();
+  }
+
   /** Pick up changed notes: the next window starts from the first note not yet scheduled */
   public resync() {
     this.indexes = this.built.tracks.map(t => lowerBound(t.notes, this.scheduledTo));

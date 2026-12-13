@@ -31,7 +31,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 12px/1.35 var(--sans);
-  overflow: hidden;
+  /* clip, not hidden: nothing (focus, scrollIntoView) can scroll the page sideways */
+  overflow: clip;
   user-select: none;
 }
 
@@ -669,8 +670,14 @@ button {
 }
 
 .routing {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
   height: 100%;
+}
+
+.routing-main {
+  position: relative;
+  min-width: 0;
 }
 
 .routing-canvas {
@@ -680,13 +687,361 @@ button {
   outline: none;
 }
 
+.routing-tools {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  display: flex;
+  gap: 6px;
+}
+
+.routing-tools .menu {
+  z-index: 30;
+  min-width: 220px;
+  top: 26px;
+}
+
 .routing-help {
   position: absolute;
   right: 12px;
   bottom: 8px;
+  left: 12px;
   color: var(--text3);
   font-size: 11px;
+  text-align: right;
   pointer-events: none;
+}
+
+/* The routing inspector: the selected node's settings */
+.inspector {
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: linear-gradient(var(--panel2), var(--panel));
+  padding: 10px 12px 14px;
+}
+
+.inspector header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.inspector h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector header .tool {
+  margin-left: auto;
+  height: 22px;
+}
+
+.inspector .kind {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(87, 182, 169, 0.14);
+  color: var(--teal);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.inspector .detail,
+.inspector-sources {
+  color: var(--text3);
+  font-size: 11px;
+}
+
+.inspector-sources {
+  margin-bottom: 8px;
+}
+
+.inspector-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.inspector .knob-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.inspector .knob-cell {
+  width: 62px;
+}
+
+.inspector-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.inspector-row .fader-wrap {
+  flex: 1;
+}
+
+.inspector-empty p {
+  color: var(--text2);
+  font-size: 11px;
+}
+
+.tool.danger:hover {
+  color: var(--red);
+  border-color: rgba(217, 119, 107, 0.6);
+}
+
+.synced-value {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.synced-value .seg.sync {
+  border-radius: 3px;
+  height: 16px;
+  font-size: 9px;
+}
+
+.sends {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.sends h4 {
+  margin: 0 0 6px;
+  color: var(--text2);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.send {
+  display: grid;
+  grid-template-columns: 70px 1fr 20px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.send-name {
+  overflow: hidden;
+  color: var(--text2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send .fader-readout {
+  width: 52px;
+}
+
+.send .remove {
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  color: var(--text2);
+}
+
+.send .remove:hover {
+  color: var(--red);
+}
+
+.add-send {
+  height: 22px;
+  margin-top: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel3);
+  color: var(--text2);
+  font-size: 11px;
+}
+
+/* ---- automation lanes ------------------------------------------------------------------ */
+
+.automation {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-rows: 28px minmax(0, 1fr);
+  height: 100%;
+}
+
+.auto-corner {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2);
+}
+
+.auto-corner .menu {
+  z-index: 30;
+  top: 26px;
+  min-width: 240px;
+}
+
+.auto-body {
+  display: grid;
+  grid-column: 1 / 3;
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.auto-lanes {
+  position: relative;
+}
+
+.automation-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.auto-headers {
+  border-right: 1px solid var(--line);
+  background: var(--panel2);
+}
+
+.auto-header {
+  display: grid;
+  grid-template-columns: 1fr 22px;
+  grid-template-rows: auto auto 1fr;
+  height: 76px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+}
+
+.auto-header.on {
+  border-left-color: var(--teal);
+  background: linear-gradient(90deg, rgba(87, 182, 169, 0.1), rgba(87, 182, 169, 0.02));
+}
+
+.auto-group {
+  color: var(--text3);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.auto-name {
+  grid-column: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-value {
+  grid-column: 1;
+  align-self: end;
+  color: var(--lcd-text);
+  font: 10px var(--mono);
+}
+
+.auto-header .remove {
+  grid-column: 2;
+  grid-row: 1;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  color: var(--text2);
+}
+
+.auto-header .remove:hover {
+  color: var(--red);
+}
+
+.auto-empty {
+  grid-column: 1 / 3;
+  max-width: 520px;
+  padding: 20px 24px;
+  color: var(--text2);
+}
+
+/* ---- automated and MIDI-mapped controls ------------------------------------------------- */
+
+.control.automated .knob-arc,
+.control.automated .fader-fill {
+  stroke: var(--accent);
+  background: rgba(232, 163, 61, 0.6);
+}
+
+.control.automated {
+  position: relative;
+}
+
+.control.mapped::after,
+.control.learning::after {
+  content: 'M';
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: #2c5a53;
+  color: #c4f1ea;
+  font: 600 8px var(--mono);
+  pointer-events: none;
+}
+
+.control.mapped,
+.control.learning {
+  position: relative;
+}
+
+.control.learning::after {
+  content: 'learn';
+  background: var(--accent);
+  color: #2a1d08;
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 0.4;
+  }
+}
+
+.status-midi {
+  color: var(--text3);
+  font-family: var(--mono);
+}
+
+.status-midi.learning {
+  color: var(--accent);
+}
+
+.menu.context {
+  position: fixed;
+  top: auto;
+  left: auto;
+  z-index: 50;
 }
 
 /* ---- status bar ----------------------------------------------------------------------- */

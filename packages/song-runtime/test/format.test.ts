@@ -56,6 +56,30 @@ describe('validateSong', () => {
     expect(messages).toContainEqual(expect.stringContaining('Unknown destination "lead"'));
   });
 
+  it('checks the new effect types', () => {
+    const good = smallSong();
+    good.nodes = {
+      ...good.nodes,
+      f: { type: 'filter', mode: 'highpass', cutoff: 200, lfo: { rate: '1/2', depth: 0.5 } },
+      e: { type: 'eq', low: 2, high: -3 },
+      d: { type: 'drive', drive: 4 },
+      c: { type: 'compressor', threshold: -20, ratio: 3 },
+      p: { type: 'phaser', rate: 0.3, depth: 0.6 },
+    };
+    expect(validateSong(good).errors).toEqual([]);
+    const bad = smallSong();
+    bad.nodes = {
+      ...bad.nodes,
+      f: { type: 'filter', mode: 'notch' as never, cutoff: 0 },
+      e: { type: 'eq', low: 50 },
+      d: { type: 'drive', drive: 0 },
+      c: { type: 'compressor', threshold: 5, ratio: 3 },
+      p: { type: 'phaser', rate: -1, depth: 2 },
+    };
+    const paths = validateSong(bad).errors.map(e => e.path).sort();
+    expect(paths).toEqual(['nodes.c.threshold', 'nodes.d.drive', 'nodes.e.low', 'nodes.f.cutoff', 'nodes.f.mode', 'nodes.p.depth', 'nodes.p.rate']);
+  });
+
   it('checks automation targets and duplicate ids', () => {
     const song = smallSong({ automation: { 'ghost.gain': [[0, 1]], 'lead>reverb': [[0, 0.2]], 'lead>nowhere': [[0, 1]] } });
     song.nodes.lead = { type: 'bus' };

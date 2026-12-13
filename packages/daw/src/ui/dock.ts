@@ -8,17 +8,19 @@ import { keyName } from '../view/grid';
 import { showError } from './dialogs';
 import { createPatchEditor } from './patch-editor';
 import { createPianoRoll } from './piano-roll';
+import { createAutomation } from './automation';
 import { createRouting } from './routing';
 
 /** The bottom panel: piano roll, patch and routing, as tabs, with a draggable top edge */
 export function createDock(store: Store, engine: Engine, live: LiveInput) {
   const piano = createPianoRoll(store, engine, e => showError('Couldn’t do that', e));
   const patch = createPatchEditor(store);
-  const routing = createRouting(store);
+  const routing = createRouting(store, e => showError('Couldn’t do that', e));
+  const automation = createAutomation(store, engine, e => showError('Couldn’t do that', e));
 
   const tab = (id: View['dock'], label: string) =>
     el('button', { class: 'tab', text: label, data: { tab: id }, on: { click: () => store.setView({ dock: id }) } });
-  const tabs = [tab('piano', 'Piano roll'), tab('patch', 'Patch'), tab('routing', 'Routing')];
+  const tabs = [tab('piano', 'Piano roll'), tab('patch', 'Patch'), tab('routing', 'Routing'), tab('automation', 'Automation')];
   const trackLabel = el('span', { class: 'dock-track' });
   const ghosts = el(
     'button',
@@ -64,6 +66,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
   const pianoPane = el('div', { class: 'dock-pane' }, piano.element);
   const patchPane = el('div', { class: 'dock-pane' }, patch.element);
   const routingPane = el('div', { class: 'dock-pane' }, routing.element);
+  const automationPane = el('div', { class: 'dock-pane' }, automation.element);
   const element = el(
     'section',
     { class: 'dock' },
@@ -72,6 +75,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     pianoPane,
     patchPane,
     routingPane,
+    automationPane,
   );
 
   let shown: View['dock'] | null = null;
@@ -82,17 +86,19 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     pianoPane.hidden = view.dock !== 'piano';
     routingPane.hidden = view.dock !== 'routing';
     patchPane.hidden = view.dock !== 'patch';
+    automationPane.hidden = view.dock !== 'automation';
     patch.element.hidden = view.dock !== 'patch';
     if (shown !== view.dock) {
       shown = view.dock;
       routing.setVisible(view.dock === 'routing');
       if (view.dock === 'patch') patch.show();
+      if (view.dock === 'automation') automation.show();
     }
     const index = song.tracks.findIndex(t => t.id === view.selected);
     const track = song.tracks[index];
     trackLabel.textContent = track ? track.name : '';
     trackLabel.style.setProperty('--colour', track ? trackColour(index) : 'transparent');
-    trackLabel.hidden = view.dock === 'routing';
+    trackLabel.hidden = view.dock === 'routing' || view.dock === 'automation';
     ghosts.hidden = view.dock !== 'piano';
     piano.tools.hidden = view.dock !== 'piano';
     ghosts.classList.toggle('on', view.ghosts);
@@ -100,5 +106,5 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
   store.subscribe(render);
   render();
 
-  return { element, piano, patch, routing };
+  return { element, piano, patch, routing, automation };
 }

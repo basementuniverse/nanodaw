@@ -14,6 +14,9 @@ import {
 import type { Store } from '../state/store';
 import { bipolarScale, curveScale, Knob, linear, logScale, type Scale } from './controls';
 import { el } from './dom';
+import { cents, hertz, level, octaves, percent, seconds, signed, tidy } from '../view/format';
+import { lfoAmountRange, patchParamName } from '../view/params';
+import { bindParam } from './param-menu';
 
 // The selected track's patch, as panels of knobs, like the front of a
 // hardware synth. Every change is an undoable edit that the player applies
@@ -43,19 +46,6 @@ const NEW_OSC: Osc = { wave: 'saw', level: 0.5, detune: 7 };
 const NEW_LFO: Lfo = { wave: 'sine', rate: 5, mode: 'note', delay: 0.2, fade: 0.4, to: [['pitch', 10]] };
 const NEW_ENV = { amount: 2, attack: 0.005, decay: 0.4, sustain: 0.2, release: 0.3 };
 
-// ---- formatting ------------------------------------------------------------------------
-
-const seconds = (v: number) => (v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`);
-const hertz = (v: number) => (v < 1000 ? `${v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v)} Hz` : `${(v / 1000).toFixed(2)} kHz`);
-const percent = (v: number) => `${Math.round(v * 100)}%`;
-const signed = (v: number, digits: number, unit: string) => `${v > 0 ? '+' : ''}${v.toFixed(digits).replace('-', '−')}${unit}`;
-const cents = (v: number) => signed(Math.round(v), 0, ' ct');
-const octaves = (v: number) => signed(v, 2, ' oct');
-const level = (v: number) => (v <= 0.001 ? '−∞' : `${(20 * Math.log10(v)).toFixed(1).replace('-', '−')} dB`);
-
-/** Three significant figures: knobs don't need more, and files stay readable */
-const tidy = (v: number) => (v === 0 ? 0 : Number(v.toPrecision(3)));
-
 interface KnobDef {
   scale: Scale;
   default: number;
@@ -75,21 +65,7 @@ const TIME: KnobDef = { scale: curveScale(0, 10, 3), default: 0.01, format: seco
 const SUSTAIN: KnobDef = { scale: linear(0, 1), default: 0.7, format: percent, required: true };
 
 /** LFO amounts: range and units per target */
-function targetDef(target: LfoTarget): KnobDef {
-  switch (target) {
-    case 'pitch':
-      return { scale: bipolarScale(1200, 3), default: 0, format: cents, bipolar: true, required: true };
-    case 'cutoff':
-      return { scale: bipolarScale(4, 2), default: 0, format: octaves, bipolar: true, required: true };
-    case 'resonance':
-      return { scale: bipolarScale(12, 2), default: 0, format: v => signed(v, 1, ' Q'), bipolar: true, required: true };
-    case 'amp':
-    case 'pan':
-      return { scale: linear(0, 1), default: 0, format: percent, required: true };
-    default:
-      return { scale: linear(0, target.endsWith('width') ? 0.5 : 1), default: 0, format: percent, required: true };
-  }
-}
+const targetDef = (target: LfoTarget): KnobDef => ({ ...lfoAmountRange(target), required: true });
 
 const TARGET_NAMES: Record<LfoTarget, string> = {
   pitch: 'Pitch',
@@ -177,6 +153,10 @@ export function createPatchEditor(store: Store) {
       onCommit: () => store.seal(),
     });
     readout.textContent = def.format(read(patch));
+    // Values that can move while the song plays can be automated and MIDI-learned, per track
+    const param = patchParamName(patch, path);
+    const track = trackOf();
+    if (param && track) bindParam(control.element, `${track.id}.${param}`);
     bindings.push(p => {
       const v = read(p);
       control.set(v);
@@ -469,7 +449,8 @@ export function createPatchEditor(store: Store) {
       return;
     }
     renderHead(store.song);
-    const next = shapeOf(track.patch, patch);
+    // The track too: controls are bound to its automation paths
+    const next = `${track.id} ${shapeOf(track.patch, patch)}`;
     if (next !== shape) {
       shape = next;
       current = track.patch;

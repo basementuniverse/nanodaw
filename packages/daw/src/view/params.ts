@@ -1,0 +1,253 @@
+import { fxValues, type FxNode, type LfoTarget, type Song, type SubtractivePatch } from '@basementuniverse/song-runtime';
+import { setMasterGain, setPatchValue, updateTrack, type Path } from '../state/edits';
+import { setEdgeGain, setFxValue } from '../state/fx-edits';
+import { bipolarScale, curveScale, faderGain, formatDb, formatPan, linear, logScale, type Scale } from '../ui/controls';
+import { cents, decibels, hertz, level, millis, octaves, percent, quality, seconds, signed } from './format';
+
+// Every value in a song that can move while it plays: what automation
+// lanes and MIDI learn can drive. Each has the param path the runtime
+// knows it by ("lead.filter.cutoff", "reverb.mix", "lead>delay",
+// "master.gain"), a range for knobs and lanes, and how to read and write
+// it in the song.
+
+export interface Range {
+  scale: Scale;
+  default: number;
+  format: (v: number) => string;
+  step?: number;
+  bipolar?: boolean;
+}
+
+export interface ParamInfo extends Range {
+  path: string;
+  /** Who it belongs to: a track's name, an effect's id, "Master" */
+  group: string;
+  label: string;
+  /** The value in the song; NaN when it's tempo-synced (a note value) */
+  read(song: Song): number;
+  write(song: Song, value: number): Song;
+}
+
+const PERCENT: Range = { scale: linear(0, 1), default: 0.5, format: percent };
+const MIX: Range = { ...PERCENT, default: 1 };
+const GAIN: Range = { scale: faderGain, default: 1, format: formatDb };
+const CUTOFF: Range = { scale: logScale(20, 20000), default: 1200, format: hertz };
+const RESONANCE: Range = { scale: logScale(0.3, 24), default: 0.7071, format: quality };
+const LFO_RATE: Range = { scale: logScale(0.02, 40), default: 2, format: hertz };
+const LOW_CUT: Range = { scale: logScale(20, 2000), default: 20, format: hertz };
+const TONE: Range = { scale: logScale(200, 20000), default: 20000, format: hertz };
+
+/** LFO amounts in a patch: range and units per target */
+export function lfoAmountRange(target: LfoTarget): Range {
+  switch (target) {
+    case 'pitch':
+      return { scale: bipolarScale(1200, 3), default: 0, format: cents, bipolar: true };
+    case 'cutoff':
+      return { scale: bipolarScale(4, 2), default: 0, format: octaves, bipolar: true };
+    case 'resonance':
+      return { scale: bipolarScale(12, 2), default: 0, format: v => signed(v, 1, ' Q'), bipolar: true };
+    case 'amp':
+    case 'pan':
+      return { scale: linear(0, 1), default: 0, format: percent };
+    default:
+      return { scale: linear(0, target.endsWith('width') ? 0.5 : 1), default: 0, format: percent };
+  }
+}
+
+/** Ranges for each effect's live values, by type and name */
+export const FX_RANGES: Record<FxNode['type'], Record<string, Range & { label: string }>> = {
+  bus: { gain: { ...GAIN, label: 'Level' } },
+  delay: {
+    time: { scale: curveScale(0.01, 2, 2), default: 0.375, format: seconds, label: 'Time' },
+    feedback: { scale: linear(0, 0.95), default: 0.4, format: percent, label: 'Feedback' },
+    tone: { ...TONE, label: 'Tone' },
+    lowCut: { ...LOW_CUT, label: 'Low cut' },
+    mix: { ...MIX, label: 'Mix' },
+    'wow.rate': { scale: logScale(0.05, 10), default: 0.5, format: hertz, label: 'Wow rate' },
+    'wow.depth': { scale: curveScale(0, 20, 2), default: 1, format: millis, label: 'Wow depth' },
+  },
+  reverb: {
+    lowCut: { ...LOW_CUT, label: 'Low cut' },
+    preDelay: { scale: curveScale(0, 0.25, 2), default: 0, format: seconds, label: 'Pre-delay' },
+    mix: { ...MIX, label: 'Mix' },
+  },
+  chorus: {
+    rate: { scale: logScale(0.02, 10), default: 0.6, format: hertz, label: 'Rate' },
+    depth: { scale: curveScale(0, 30, 2), default: 3, format: millis, label: 'Depth' },
+    delay: { scale: linear(1, 50), default: 12, format: millis, label: 'Delay' },
+    mix: { ...PERCENT, label: 'Mix' },
+  },
+  filter: {
+    cutoff: { ...CUTOFF, label: 'Cutoff' },
+    resonance: { ...RESONANCE, label: 'Reso' },
+    mix: { ...MIX, label: 'Mix' },
+    'lfo.rate': { ...LFO_RATE, default: 0.25, label: 'LFO rate' },
+    'lfo.depth': { scale: curveScale(0, 6, 2), default: 1, format: v => `±${v.toFixed(2)} oct`, label: 'LFO depth' },
+  },
+  eq: {
+    low: { scale: bipolarScale(18, 1), default: 0, format: decibels, bipolar: true, label: 'Low' },
+    lowFreq: { scale: logScale(20, 1000), default: 200, format: hertz, label: 'Low freq' },
+    mid: { scale: bipolarScale(18, 1), default: 0, format: decibels, bipolar: true, label: 'Mid' },
+    midFreq: { scale: logScale(100, 10000), default: 1000, format: hertz, label: 'Mid freq' },
+    midQ: { scale: logScale(0.1, 10), default: 0.8, format: quality, label: 'Mid Q' },
+    high: { scale: bipolarScale(18, 1), default: 0, format: decibels, bipolar: true, label: 'High' },
+    highFreq: { scale: logScale(1000, 20000), default: 5000, format: hertz, label: 'High freq' },
+  },
+  drive: {
+    drive: { scale: logScale(1, 50), default: 4, format: v => `×${v.toFixed(1)}`, label: 'Drive' },
+    tone: { scale: logScale(500, 20000), default: 12000, format: hertz, label: 'Tone' },
+    level: { scale: curveScale(0, 2, 2), default: 1, format: level, label: 'Level' },
+    mix: { ...MIX, label: 'Mix' },
+  },
+  compressor: {
+    threshold: { scale: linear(-60, 0), default: -24, format: v => `${v.toFixed(1).replace('-', '−')} dB`, label: 'Threshold' },
+    ratio: { scale: logScale(1, 20), default: 4, format: v => `${v.toFixed(1)}:1`, label: 'Ratio' },
+    attack: { scale: curveScale(0, 1, 3), default: 0.01, format: seconds, label: 'Attack' },
+    release: { scale: curveScale(0.01, 1, 2), default: 0.25, format: seconds, label: 'Release' },
+    knee: { scale: linear(0, 40), default: 6, format: v => `${Math.round(v)} dB`, label: 'Knee' },
+    gain: { scale: curveScale(0, 4, 2), default: 1, format: level, label: 'Make-up' },
+  },
+  phaser: {
+    rate: { scale: logScale(0.02, 10), default: 0.3, format: hertz, label: 'Rate' },
+    depth: { scale: linear(0, 1), default: 0.6, format: percent, label: 'Depth' },
+    frequency: { scale: logScale(100, 5000), default: 800, format: hertz, label: 'Centre' },
+    feedback: { scale: linear(0, 0.9), default: 0.3, format: percent, label: 'Feedback' },
+    mix: { ...PERCENT, label: 'Mix' },
+  },
+};
+
+const OSC_NAMES = { osc1: 'Osc 1', osc2: 'Osc 2', osc3: 'Osc 3' } as const;
+
+/** The patch values the runtime can change live, with where each lives in the patch */
+function patchParams(patch: SubtractivePatch): { name: string; label: string; at: Path; range: Range; value: number | string }[] {
+  const list: { name: string; label: string; at: Path; range: Range; value: number | string }[] = [
+    { name: 'filter.cutoff', label: 'Cutoff', at: ['filter', 'cutoff'], range: CUTOFF, value: patch.filter.cutoff },
+    { name: 'filter.resonance', label: 'Resonance', at: ['filter', 'resonance'], range: RESONANCE, value: patch.filter.resonance ?? 0.7071 },
+    { name: 'amp.level', label: 'Amp level', at: ['amp', 'level'], range: { scale: curveScale(0, 1, 2), default: 0.4, format: level }, value: patch.amp.level },
+  ];
+  for (const name of ['osc1', 'osc2', 'osc3'] as const) {
+    const osc = patch[name];
+    if (!osc) continue;
+    const label = OSC_NAMES[name];
+    list.push({ name: `${name}.level`, label: `${label} level`, at: [name, 'level'], range: { scale: curveScale(0, 1, 2), default: 0.5, format: level }, value: osc.level });
+    if (osc.wave !== 'noise') {
+      list.push({ name: `${name}.detune`, label: `${label} fine`, at: [name, 'detune'], range: { scale: bipolarScale(100, 2), default: 0, format: cents, bipolar: true }, value: osc.detune ?? 0 });
+    }
+    if (osc.wave === 'pulse') {
+      list.push({ name: `${name}.width`, label: `${label} width`, at: [name, 'width'], range: { scale: linear(0.02, 0.98), default: 0.5, format: percent }, value: osc.width ?? 0.5 });
+    }
+  }
+  for (const name of ['lfo1', 'lfo2'] as const) {
+    const lfo = patch[name];
+    if (!lfo) continue;
+    const label = name === 'lfo1' ? 'LFO 1' : 'LFO 2';
+    list.push({ name: `${name}.rate`, label: `${label} rate`, at: [name, 'rate'], range: LFO_RATE, value: lfo.rate });
+    lfo.to.forEach(([target, amount], i) => {
+      list.push({ name: `${name}.${target}`, label: `${label} → ${target}`, at: [name, 'to', i, 1], range: lfoAmountRange(target), value: amount });
+    });
+  }
+  return list;
+}
+
+/** The param name ("filter.cutoff", "lfo1.pitch") of a value at a path in a patch, if it can move live */
+export function patchParamName(patch: SubtractivePatch, at: Path): string | null {
+  const key = at.join('.');
+  return patchParams(patch).find(p => p.at.join('.') === key)?.name ?? null;
+}
+
+const numeric = (v: unknown) => (typeof v === 'number' ? v : NaN);
+
+/** Every automatable value in the song, grouped: tracks (mix, then patch), effects, sends, master */
+export function songParams(song: Song): ParamInfo[] {
+  const params: ParamInfo[] = [];
+  for (const track of song.tracks) {
+    const id = track.id;
+    const group = track.name;
+    const trackOf = (s: Song) => s.tracks.find(t => t.id === id);
+    params.push({
+      ...GAIN,
+      path: `${id}.gain`,
+      group,
+      label: 'Level',
+      read: s => trackOf(s)?.gain ?? 1,
+      write: (s, v) => updateTrack(s, id, { gain: v }),
+    });
+    params.push({
+      scale: linear(-1, 1),
+      default: 0,
+      format: formatPan,
+      bipolar: true,
+      path: `${id}.pan`,
+      group,
+      label: 'Pan',
+      read: s => trackOf(s)?.pan ?? 0,
+      write: (s, v) => updateTrack(s, id, { pan: v }),
+    });
+    const patch = song.patches[track.patch];
+    if (patch?.type !== 'subtractive') continue;
+    for (const p of patchParams(patch)) {
+      params.push({
+        ...p.range,
+        path: `${id}.${p.name}`,
+        group,
+        label: p.label,
+        read: s => {
+          const t = trackOf(s);
+          const current = t && (s.patches[t.patch] as SubtractivePatch | undefined);
+          return numeric(current && patchParams(current).find(q => q.name === p.name)?.value);
+        },
+        write: (s, v) => {
+          const t = trackOf(s);
+          return t ? setPatchValue(s, t.patch, p.at, v) : s;
+        },
+      });
+    }
+  }
+  for (const [id, node] of Object.entries(song.nodes)) {
+    const ranges = FX_RANGES[node.type];
+    for (const [name] of fxValues(node)) {
+      const range = ranges[name];
+      if (!range) continue;
+      params.push({
+        ...range,
+        path: `${id}.${name}`,
+        group: id,
+        read: s => {
+          const n = s.nodes[id];
+          return numeric(n && fxValues(n).find(([key]) => key === name)?.[1]);
+        },
+        write: (s, v) => setFxValue(s, id, name, v),
+      });
+    }
+  }
+  for (const [from, to] of song.edges) {
+    params.push({
+      ...GAIN,
+      path: `${from}>${to}`,
+      group: 'Sends',
+      label: `${nameOf(song, from)} → ${nameOf(song, to)}`,
+      read: s => s.edges.find(([a, b]) => a === from && b === to)?.[2] ?? 1,
+      write: (s, v) => setEdgeGain(s, from, to, v),
+    });
+  }
+  params.push({
+    ...GAIN,
+    path: 'master.gain',
+    group: 'Master',
+    label: 'Level',
+    read: s => s.master?.gain ?? 1,
+    write: (s, v) => setMasterGain(s, v),
+  });
+  return params;
+}
+
+/** One param by path, or null if the song has no such value */
+export function paramInfo(song: Song, path: string): ParamInfo | null {
+  return songParams(song).find(p => p.path === path) ?? null;
+}
+
+/** A track's name, an effect's id, or "Master" */
+export function nameOf(song: Song, id: string): string {
+  if (id === 'master') return 'Master';
+  return song.tracks.find(t => t.id === id)?.name ?? id;
+}

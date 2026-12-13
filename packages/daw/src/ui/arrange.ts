@@ -11,6 +11,7 @@ import { showError } from './dialogs';
 import { editMenuEntries } from './edit-menu';
 import { icon } from './icons';
 import { dropdown } from './menu';
+import { bindParam } from './param-menu';
 import { createRuler } from './ruler';
 import { theme } from './theme';
 
@@ -116,14 +117,14 @@ export function createArrange(store: Store, engine: Engine) {
   });
 
   lanes.element.addEventListener('pointerdown', e => {
-    const { x, y } = lanes.point(e);
+    const { y } = lanes.point(e);
     const track = store.song.tracks[Math.floor(y / ROW_HEIGHT)];
     if (track) store.setView({ selected: track.id });
-    if (e.detail === 2) {
-      // Double-click: show this place in the piano roll
-      store.setView({ dock: 'piano' });
-      pianoFocus?.(view.tick(x));
-    }
+  });
+  // Double-click: show this place in the piano roll (pointer events don't count clicks, so this is its own event)
+  lanes.element.addEventListener('dblclick', e => {
+    store.setView({ dock: 'piano' });
+    pianoFocus?.(view.tick(lanes.point(e).x));
   });
   lanes.element.addEventListener(
     'wheel',
@@ -269,6 +270,8 @@ class TrackRow {
       onCommit: () => store.seal(),
     });
 
+    bindParam(this.gain.element, `${id}.gain`);
+    bindParam(this.pan.element, `${id}.pan`);
     this.element = el(
       'div',
       { class: 'track-row', on: { pointerdown: () => store.setView({ selected: id }) } },

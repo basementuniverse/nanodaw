@@ -1,9 +1,6 @@
 import type { Note, Song, Track } from '../format/types';
 import { ParamRegistry } from '../engine/params';
-import { createChorus } from '../fx/chorus';
-import type { FxUnit } from '../fx/common';
-import { createDelay } from '../fx/delay';
-import { createReverb } from '../fx/reverb';
+import { createFx } from '../fx';
 import { collectSources } from '../synth/sources';
 import { SubtractiveInstrument } from '../synth/subtractive';
 import { TempoMap } from '../time/tempo-map';
@@ -95,15 +92,7 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
 
     // Effects and buses
     for (const [id, def] of Object.entries(song.nodes)) {
-      let unit: FxUnit;
-      if (def.type === 'delay') unit = createDelay(ctx, id, def, params, start);
-      else if (def.type === 'reverb') unit = createReverb(ctx, id, def, params, seed);
-      else if (def.type === 'chorus') unit = createChorus(ctx, id, def, params, start);
-      else {
-        const bus = ctx.createGain();
-        params.add(`${id}.gain`, bus.gain, def.gain ?? 1);
-        unit = { input: bus, output: bus };
-      }
+      const unit = createFx(ctx, id, def, params, start, seed);
       inputs.set(id, unit.input);
       outputs.set(id, unit.output);
     }

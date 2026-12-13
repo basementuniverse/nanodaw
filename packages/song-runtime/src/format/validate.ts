@@ -20,7 +20,7 @@ const LFO_TARGETS = [
   'osc1.width', 'osc2.width', 'osc3.width', 'osc1.level', 'osc2.level', 'osc3.level',
 ];
 const FILTERS = ['lowpass', 'highpass', 'bandpass'];
-const FX = ['bus', 'delay', 'reverb', 'chorus'];
+const FX = ['bus', 'delay', 'reverb', 'chorus', 'filter', 'eq', 'drive', 'compressor', 'phaser'];
 
 const isObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -212,6 +212,37 @@ export function validateSong(input: unknown): Validation {
       number(`${at}.depth`, node.depth, 0, 30);
       optionalNumber(`${at}.delay`, node.delay, 1, 50);
       optionalNumber(`${at}.voices`, node.voices, 1, 6);
+    } else if (node.type === 'filter') {
+      if (!['lowpass', 'highpass', 'bandpass'].includes(node.mode)) error(`${at}.mode`, 'Must be lowpass, highpass or bandpass');
+      if (node.slope !== undefined && node.slope !== 12 && node.slope !== 24) error(`${at}.slope`, 'Must be 12 or 24');
+      number(`${at}.cutoff`, node.cutoff, 10, 22050);
+      optionalNumber(`${at}.resonance`, node.resonance, 0.0001, 30);
+      if (node.lfo !== undefined) {
+        timed(`${at}.lfo.rate`, node.lfo?.rate);
+        number(`${at}.lfo.depth`, node.lfo?.depth, 0, 6);
+        if (node.lfo?.wave !== undefined && !['sine', 'triangle'].includes(node.lfo.wave)) error(`${at}.lfo.wave`, 'Must be sine or triangle');
+      }
+    } else if (node.type === 'eq') {
+      for (const band of ['low', 'mid', 'high']) optionalNumber(`${at}.${band}`, node[band], -30, 30);
+      for (const band of ['lowFreq', 'midFreq', 'highFreq']) optionalNumber(`${at}.${band}`, node[band], 10, 22050);
+      optionalNumber(`${at}.midQ`, node.midQ, 0.05, 30);
+    } else if (node.type === 'drive') {
+      number(`${at}.drive`, node.drive, 1, 50);
+      optionalNumber(`${at}.tone`, node.tone, 100, 22050);
+      optionalNumber(`${at}.level`, node.level, 0, 4);
+    } else if (node.type === 'compressor') {
+      number(`${at}.threshold`, node.threshold, -100, 0);
+      number(`${at}.ratio`, node.ratio, 1, 20);
+      optionalNumber(`${at}.attack`, node.attack, 0, 1);
+      optionalNumber(`${at}.release`, node.release, 0, 1);
+      optionalNumber(`${at}.knee`, node.knee, 0, 40);
+      optionalNumber(`${at}.gain`, node.gain, 0, 8);
+    } else if (node.type === 'phaser') {
+      timed(`${at}.rate`, node.rate);
+      number(`${at}.depth`, node.depth, 0, 1);
+      optionalNumber(`${at}.frequency`, node.frequency, 20, 20000);
+      optionalNumber(`${at}.stages`, node.stages, 2, 8);
+      optionalNumber(`${at}.feedback`, node.feedback, 0, 0.9);
     }
   }
 

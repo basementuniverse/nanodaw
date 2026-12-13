@@ -1,6 +1,7 @@
 import { validateSong } from '@basementuniverse/song-runtime';
 import { Engine } from './audio/engine';
 import { LiveInput } from './audio/live-input';
+import { ccName, MidiLearn } from './audio/midi-learn';
 import { newSong, updateTrack } from './state/edits';
 import { DEMO_SONGS, openDemo, openFile, openSong, restoreSession, saveSession, saveSong } from './state/files';
 import { Store } from './state/store';
@@ -10,12 +11,16 @@ import { createDock } from './ui/dock';
 import { duplicateRange } from './ui/edit-menu';
 import { importMidi } from './ui/import-dialog';
 import { el, typing } from './ui/dom';
+import { installParamMenus } from './ui/param-menu';
 import { confirmDiscard, createTransport, toggleLoop } from './ui/transport';
+import { paramInfo } from './view/params';
 import './styles.css';
 
 const store = new Store(newSong());
 const engine = new Engine(store);
 const live = new LiveInput(store, engine);
+const learn = new MidiLearn(store);
+live.onControl = (channel, cc, value) => learn.control(channel, cc, value);
 
 const transport = createTransport(store, engine);
 const arrange = createArrange(store, engine);
@@ -26,7 +31,22 @@ arrange.onPianoFocus(tick => dock.piano.focus(tick));
 const fileLabel = el('span', { class: 'status-file' });
 const warnings = el('button', { class: 'status-warnings', on: { click: () => showWarnings() } });
 const audio = el('span', { class: 'status-audio' });
-const status = el('footer', { class: 'status' }, fileLabel, warnings, el('div', { class: 'spacer' }), audio);
+const midiStatus = el('span', { class: 'status-midi' });
+const status = el('footer', { class: 'status' }, fileLabel, warnings, el('div', { class: 'spacer' }), midiStatus, audio);
+
+installParamMenus(store, learn, live, e => showError('Couldn’t do that', e));
+/** MIDI learn's state, and the last knob moved on a controller */
+function renderMidiStatus() {
+  const name = (path: string) => {
+    const info = paramInfo(store.song, path);
+    return info ? `${info.group} · ${info.label}` : path;
+  };
+  midiStatus.classList.toggle('learning', !!learn.learning);
+  if (learn.learning) midiStatus.textContent = `MIDI learn: move a knob on your controller for ${name(learn.learning)} (Esc cancels)`;
+  else if (learn.last) midiStatus.textContent = `${ccName(learn.last.key)} = ${learn.last.value}${learn.last.path ? ` → ${name(learn.last.path)}` : ' (not mapped: right-click a knob, MIDI learn)'}`;
+  else midiStatus.textContent = '';
+}
+learn.onChange(renderMidiStatus);
 
 let problems: { path: string; message: string }[] = [];
 function showWarnings() {
@@ -87,6 +107,11 @@ function selectBy(offset: number) {
 }
 
 window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && learn.learning) {
+    learn.learn(null);
+    e.preventDefault();
+    return;
+  }
   if (typing(e) || dock.routing.owns(e.target)) return;
   // The computer keyboard as a piano: its keys come before the letter shortcuts
   if (e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -99,7 +124,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   // Note edits when the piano roll is showing (they pass on keys they don't use)
-  if (dock.piano.keyDown(e)) {
+  if (dock.piano.keyDown(e) || dock.automation.keyDown(e)) {
     e.preventDefault();
     return;
   }
@@ -181,6 +206,7 @@ function frame() {
   transport.frame();
   arrange.frame();
   dock.piano.frame();
+  dock.automation.frame();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -196,7 +222,7 @@ renderStatus();
 void start();
 
 // For poking at from the console while developing
-Object.assign(window, { daw: { store, engine, live } });
+Object.assign(window, { daw: { store, engine, live, learn } });
 
 // MIDI devices: reconnect without asking if Chrome already allowed it
 void live.connectMidi(false);

@@ -154,6 +154,41 @@ describe('renderSong', () => {
     expect(s.rms).toBeGreaterThan(0.005);
   });
 
+  it('runs the filter, EQ, drive, compressor and phaser without NaN, and they do something', async () => {
+    const notes: Song['tracks'][0]['notes'] = [[0, 384, 48, 100], [0, 384, 55, 100], [192, 192, 64, 100]];
+    const dry = stats(await renderSong(sineSong(notes, { osc1: { wave: 'saw', level: 1 } }), { sampleRate: SR, tail: 0.2 }));
+    const chain: Song['nodes'] = {
+      f: { type: 'filter', mode: 'lowpass', slope: 24, cutoff: 600, resonance: 2, lfo: { rate: '1/4', depth: 1 } },
+      e: { type: 'eq', low: 3, mid: -4, high: -12 },
+      d: { type: 'drive', drive: 8, tone: 6000, level: 0.5 },
+      c: { type: 'compressor', threshold: -24, ratio: 4 },
+      p: { type: 'phaser', rate: 0.5, depth: 0.7, feedback: 0.5, stages: 6 },
+    };
+    const wet = sineSong(notes, { osc1: { wave: 'saw', level: 1 } }, {
+      nodes: chain,
+      edges: [['s', 'f'], ['f', 'e'], ['e', 'd'], ['d', 'c'], ['c', 'p'], ['p', 'master']],
+      automation: { 'f.cutoff': [[0, 300], [384, 3000, 'exp']], 'p.mix': [[0, 0.2], [384, 0.6]] },
+    });
+    const s = stats(await renderSong(wet, { sampleRate: SR, tail: 0.2 }));
+    expect(s.nan).toBe(0);
+    expect(s.rms).toBeGreaterThan(0.005);
+    expect(s.peak).toBeLessThan(2);
+    expect(Math.abs(s.rms - dry.rms)).toBeGreaterThan(0.005);
+  });
+
+  it('a low-pass filter effect takes the highs out', async () => {
+    const notes: Song['tracks'][0]['notes'] = [[0, 384, 72, 100]];
+    const plain = sineSong(notes, { osc1: { wave: 'saw', level: 1 } });
+    const filtered = sineSong(notes, { osc1: { wave: 'saw', level: 1 } }, {
+      nodes: { f: { type: 'filter', mode: 'lowpass', cutoff: 200 } },
+      edges: [['s', 'f'], ['f', 'master']],
+    });
+    const a = stats(await renderSong(plain, { sampleRate: SR }));
+    const b = stats(await renderSong(filtered, { sampleRate: SR }));
+    // C5 is 523 Hz, so a 200 Hz low-pass leaves little
+    expect(b.rms).toBeLessThan(a.rms * 0.4);
+  });
+
   it('keeps the limiter under full scale on a very loud song', async () => {
     const notes: Song['tracks'][0]['notes'] = [60, 64, 67, 72, 76].map(key => [0, 384, key, 127]);
     const song = sineSong(notes, { osc1: { wave: 'saw', level: 1 } }, { master: { gain: 4, limiter: true } });
@@ -232,11 +267,27 @@ describe('SongPlayer (live)', () => {
     player.setSolo([]);
     expect(skipped()).toEqual(['echo']);
 
-    // An effect change rebuilds, keeps playing, and keeps the solo
+    // Effect values and automation change in place
+    const [nodeId, node] = Object.entries(edited.nodes)[0];
+    const knobbed: Song = { ...edited, nodes: { ...edited.nodes, [nodeId]: { ...node, mix: 0.5 } as typeof node } };
+    player.update(knobbed);
+    expect(internals()).toBe(built);
+    expect(built.params.get(`${nodeId}.mix`)!.value).toBe(0.5);
+    const lanes = () => [...(player as unknown as { scheduler: { lanes: Map<string, unknown> } }).scheduler.lanes.keys()].sort();
+    const automated: Song = { ...knobbed, automation: { ...knobbed.automation, 'reverb.mix': [[0, 0.2], [192, 0.8]] } };
+    player.update(automated);
+    expect(internals()).toBe(built);
+    expect(lanes()).toEqual(['lead.filter.cutoff', 'reverb.mix']);
+    // A lane that's gone gives the param back to the song's value
+    player.update({ ...knobbed, automation: {} });
+    expect(internals()).toBe(built);
+    expect(lanes()).toEqual([]);
+    expect(built.params.get('lead.filter.cutoff')!.value).toBe(800);
+
+    // A structural effect change rebuilds, keeps playing, and keeps the solo
     player.setSolo(['lead']);
     const before = player.position;
-    const [nodeId, node] = Object.entries(edited.nodes)[0];
-    player.update({ ...edited, nodes: { ...edited.nodes, [nodeId]: { ...node, mix: 0.5 } } });
+    player.update({ ...knobbed, nodes: { ...knobbed.nodes, reverb: { ...(knobbed.nodes.reverb as never as object), decay: 3 } as never } });
     expect(internals()).not.toBe(built);
     expect(player.playing).toBe(true);
     expect(player.position).toBeGreaterThanOrEqual(before);

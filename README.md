@@ -82,7 +82,18 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
 - **Live input:** play the selected track from the computer keyboard or a MIDI keyboard. Notes go through the song's effects, and you can play along while the song plays.
   - **Keys** (or the <code>`</code> key) turns the computer keyboard into a piano. A to ’ are C to F, with W, E, T, Y, U, O and P as the black keys. Z and X change octave; C and V change velocity. While it's on, those letters play notes instead of their shortcuts.
   - **MIDI** connects to MIDI keyboards; Chrome asks the first time. After that it reconnects by itself, and it picks up devices you plug in later. Ports that carry a controller's DAW messages (the Launchkey's InControl port) are left alone.
-- **Routing:** tracks, effects and master as a graph (with [graph-builder](https://github.com/basementuniverse/graph-builder)), with each track's sends listed on it. Hover an edge for its level. You can move nodes, and their positions are saved in the song's `ui` field. Adding effects and rewiring come in phase 6.
+- **Routing:** tracks, effects and master as a graph (with [graph-builder](https://github.com/basementuniverse/graph-builder)), with each track's sends listed on it. Hover an edge for its level. Node positions are saved in the song's `ui` field.
+  - **Add an effect** with + Effect: filter (with a slow sweep), 3-band EQ, drive, compressor, chorus, phaser, delay, reverb or bus. With a track or effect selected, the new effect goes into its path to master (an insert); otherwise it feeds master, ready to be connected.
+  - **Connect** by dragging from an output (right) to an input (left). A send into a delay or reverb starts at −12 dB. Feedback loops are refused. Ctrl+click a connection to cut it.
+  - **Remove** the selected effect with Delete or its Remove button. Whatever fed it is connected to whatever it fed, so taking out an insert doesn't silence the track.
+  - **The inspector** (on the right) shows the selected node: an effect's switches and knobs and its outputs, a track's level, pan and sends, or master's level and limiter. Each connection has its own level fader, and + Connect to… adds one. Rates and times can be locked to the tempo (Sync).
+  - Knob edits apply while the song plays, without a gap. Switches, and the reverb's decay, size and damping, rebuild the effect when you let go (a reverb's impulse response is generated from them).
+- **Automation** (a dock tab): one lane per automated value, along the song's timeline.
+  - **Start a lane** by right-clicking any knob or fader (patch, effect, track level and pan, sends, master) and choosing Automate, or with + Lane. A new lane holds the current value, so nothing changes until you edit it.
+  - **Edit:** click to add a point and drag it, drag a point to move it (snapped to the piano roll's grid; Alt for free), Shift+drag to draw a run of points, and double-click or Delete to remove one. Right-click a point for the curve into it: straight, exponential (even in pitch and loudness: use it for cutoff sweeps and fades) or a step.
+  - A lane holds its first value before its first point and its last after its last. While a value has a lane, the lane sets it during playback; its knob turns orange.
+  - Lane edits apply while the song plays.
+- **MIDI learn:** right-click a knob or fader and choose MIDI learn, then move a knob on your controller. From then on that controller knob drives it (an M on the knob). The CC numbers aren't hard-coded, because they differ between Launchkey models and modes. A CC drives one value; learning it again moves it. Mappings are kept in this browser rather than in the song, by the value's path (`v1.filter.cutoff`, `reverb.mix`), so they carry over to songs with the same track and effect ids (renaming a track keeps its id). The status bar shows the last CC received and what it drives. Esc cancels learning.
 - **Undo and redo** cover every change to the song. A fader drag is one step.
 - **Shortcuts:**
 
@@ -102,10 +113,11 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   | D | Draw mode in the piano roll |
   | Q, Shift+Q | Quantise starts, or starts and ends |
   | <code>`</code> | Computer keyboard on or off |
+  | Delete | Remove the selected effect (routing) or automation point |
 
   In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
 
-Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track plays), levels, pans, mutes, sends and notes change in place while the song plays. Other edits, such as effect, routing, tempo or automation changes, rebuild the song and carry on from the same place.
+Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track plays), levels, pans, mutes, sends, notes, effect values and automation change in place while the song plays. Other edits (adding or removing effects, rewiring, an effect's switches, tempo) rebuild the song and carry on from the same place.
 
 ## Using the runtime in a game
 
@@ -143,7 +155,10 @@ Other entry points:
   - a tempo-synced ping-pong delay with tone, low cut and wow;
   - a reverb with a generated, seeded impulse response (decay, size, damping, pre-delay);
   - an ensemble chorus and a bus;
+  - a filter (low-, high- or band-pass, 12 or 24 dB) with an optional LFO sweeping its cutoff, free or tempo-synced;
+  - a 3-band EQ (shelves and a bell), soft tanh drive with a tone control, a compressor with make-up gain, and a phaser (2 to 8 all-pass stages with feedback);
   - a master limiter.
+  - `fxValues(node)` lists each effect's live values: those are its automation paths, and `update` changes them in place. Everything else about an effect is its structure.
 - **Graph** (`src/graph/build.ts`): tracks, effect nodes and edges become Web Audio nodes. Edges are post-fader and post-layer.
 - **Scheduler** (`src/engine/scheduler.ts`): notes, automation and tempo-synced values are scheduled in windows. Live playback runs it from a timer and widens the lookahead when a background tab throttles timers. Offline rendering runs it between `suspend()` calls.
 
@@ -155,9 +170,10 @@ Other entry points:
 - **Automating synced values:** automating a tempo-synced value (`delay.time`, `lfo1.rate`) takes seconds or Hz and overrides the sync.
 - **Render repeatability:** two renders of the same song match to within about 1e-5 (−100 dB), not exactly. That's Chrome's convolver and compressor; everything the runtime randomises is seeded.
 - **Limiter:** Chrome's `DynamicsCompressorNode` adds its own make-up gain, so the limiter removes it again and catches overshoot with a soft clipper.
-- **Rebuilds:** an edit that rebuilds the song while it plays (an effect change, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
+- **Rebuilds:** an edit that rebuilds the song while it plays (adding an effect or changing its switches, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
 - **Structural patch edits:** turning a free LFO on or off, or changing its wave or targets, rebuilds that track's LFO chain, which can click on notes that are sounding. Other patch edits are smooth.
 - **MIDI import:** there's no preview of a part in the dialog; import it and listen. The MIDI reader is our own (about 200 lines, no dependency); files with SMPTE timing aren't supported. Copying and pasting a range of bars isn't done yet; duplicate covers the common case.
 - **Latency:** playing the Launchkey has slight latency. Chrome reports about 100 to 116 ms of output latency here; looking into it is deferred.
-- **Launchkey knobs:** the keys play notes (and so do the pads, when they send notes), but the knobs do nothing yet. Mapping them is MIDI learn, in phase 6.
+- **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. Moving a knob while the song plays changes the song's value, not its automation lane; recording knob moves into lanes comes with recording, in phase 7.
+- **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
 - **graph-builder:** version 1.7's ESM build exports only the `GraphBuilder` class, not the enums its types declare (`PortType`, `PortSide` and so on). The DAW uses their string values instead. Only one graph-builder can run on a page, because of how its input manager works.
