@@ -37,6 +37,27 @@ export function setArp(song: Song, id: string, change: Partial<Arp> | null): Son
   return updateTrack(song, id, { arp: arp as Arp });
 }
 
+/** What a click on a step turns it into: play, accent, rest, hold on, and round again */
+const ARP_CYCLE = ['x', 'X', '-', '_'];
+
+/** The longest arpeggiator rhythm the format takes */
+export const MAX_ARP_STEPS = 64;
+
+/** A rhythm with step `index` moved on through the cycle (back, with `back`) */
+export function cycleStep(steps: string, index: number, back = false): string {
+  const at = ARP_CYCLE.indexOf(steps[index]);
+  const next = ARP_CYCLE[(at + (back ? ARP_CYCLE.length - 1 : 1)) % ARP_CYCLE.length];
+  return steps.slice(0, index) + next + steps.slice(index + 1);
+}
+
+/** A rhythm a step longer (twice as long, with `double`), or a step shorter with `by` −1 */
+export function resizeSteps(steps: string, by: 1 | -1, double = false): string {
+  if (by < 0) return steps.length > 1 ? steps.slice(0, -1) : steps;
+  if (double) return steps.length * 2 <= MAX_ARP_STEPS ? steps + steps : steps;
+  return steps.length < MAX_ARP_STEPS ? steps + 'x' : steps;
+}
+
+/** The track's arpeggiator, if it has one */
 export function setMasterGain(song: Song, gain: number): Song {
   if ((song.master?.gain ?? 1) === gain) return song;
   const master: Master = { ...song.master, gain };

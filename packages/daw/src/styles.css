@@ -1312,22 +1312,41 @@ button {
   min-width: 30px;
 }
 
-.arp-steps {
+.arp-rhythm {
   display: flex;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
   margin-left: -8px;
 }
 
+.arp-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 340px;
+}
+
+/* A step: empty for a rest, half lit to play, lit for an accent, a bar through it to hold on */
 .arp-step {
-  width: 8px;
-  height: 14px;
+  width: 11px;
+  height: 18px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 2px;
   background: var(--panel3);
+  cursor: pointer;
+}
+
+.arp-step:nth-child(4n + 1) {
+  border-color: var(--text2);
+}
+
+.arp-step:hover {
+  border-color: var(--accent);
 }
 
 .arp-step.sx {
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 50%, var(--panel3));
 }
 
 .arp-step.sX {
@@ -1335,10 +1354,39 @@ button {
 }
 
 .arp-step.stie {
-  height: 4px;
-  border-radius: 0 0 2px 2px;
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
-  align-self: center;
+  background: linear-gradient(
+    to bottom,
+    transparent 40%,
+    color-mix(in srgb, var(--accent) 50%, var(--panel3)) 40%,
+    color-mix(in srgb, var(--accent) 50%, var(--panel3)) 60%,
+    transparent 60%
+  ), var(--panel3);
+}
+
+.arp-lengths {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.arp-length {
+  width: 16px;
+  height: 11px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel3);
+  color: var(--text2);
+  font-size: 10px;
+  line-height: 9px;
+}
+
+.arp-length:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.arp-length:disabled {
+  opacity: 0.35;
 }
 
 /* ---- patch editor ------------------------------------------------------------------- */

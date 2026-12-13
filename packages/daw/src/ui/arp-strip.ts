@@ -1,5 +1,5 @@
 import { ARP_RHYTHMS, type Arp, type ArpMode, type NoteValue, type Song } from '@basementuniverse/song-runtime';
-import { setArp } from '../state/edits';
+import { cycleStep, MAX_ARP_STEPS, resizeSteps, setArp } from '../state/edits';
 import type { Store } from '../state/store';
 import { percent } from '../view/format';
 import { choiceCell, knobCell, selectCell, type Cell } from './cells';
@@ -10,7 +10,8 @@ import { el } from './dom';
 // reach from the piano roll, where you play): the Arp button in the dock's
 // header turns it on and off, and this row shows while it's on. The track
 // keeps the keys as you held them; the pattern is made as the song plays,
-// so everything here can change after recording.
+// so everything here can change after recording. The step boxes are the
+// rhythm, and clicking them edits it.
 
 const MODES: [ArpMode, string][] = [
   ['up', 'Up'],
@@ -26,7 +27,6 @@ const RATES: NoteValue[] = ['1/4', '1/8.', '1/8', '1/8t', '1/16.', '1/16', '1/16
 
 const STEP_TITLES: Record<string, string> = { x: 'Plays', X: 'Plays, accented', '-': 'Rests', _: 'Holds the last step on' };
 
-/** The track's arpeggiator, if it has one */
 export function arpOf(song: Song, track: string | null): Arp | undefined {
   return song.tracks.find(t => t.id === track)?.arp;
 }
@@ -43,6 +43,34 @@ export function toggleArp(store: Store) {
 export function createArpStrip(store: Store) {
   const element = el('div', { class: 'arp-strip' });
   const steps = el('div', { class: 'arp-steps' });
+  /** The selected track's rhythm */
+  const pattern = () => arpOf(store.song, store.view.selected)?.steps || 'x';
+  const setSteps = (next: string) => {
+    if (next !== pattern()) set('Arpeggiator rhythm', { steps: next });
+  };
+  // Click a step to move it on (play, accent, rest, hold on); Shift+click or right-click goes back
+  const stepAt = (e: MouseEvent) => {
+    const index = Number((e.target as HTMLElement).closest<HTMLElement>('.arp-step')?.dataset.index);
+    return Number.isInteger(index) ? index : null;
+  };
+  steps.addEventListener('click', e => {
+    const index = stepAt(e);
+    if (index !== null) setSteps(cycleStep(pattern(), index, e.shiftKey));
+  });
+  steps.addEventListener('contextmenu', e => {
+    const index = stepAt(e);
+    if (index === null) return;
+    e.preventDefault();
+    setSteps(cycleStep(pattern(), index, true));
+  });
+  const shorter = el('button', { class: 'arp-length', text: '−', title: 'Remove the last step', on: { click: () => setSteps(resizeSteps(pattern(), -1)) } });
+  const longer = el('button', {
+    class: 'arp-length',
+    text: '+',
+    title: 'Add a step (Shift: double the rhythm)',
+    on: { click: e => setSteps(resizeSteps(pattern(), 1, (e as MouseEvent).shiftKey)) },
+  });
+  const rhythmEditor = el('div', { class: 'arp-rhythm' }, steps, el('div', { class: 'arp-lengths' }, shorter, longer));
   let built: string | null = null;
   let cells: Cell[] = [];
   let rhythmSelect: HTMLSelectElement | null = null;
@@ -86,7 +114,7 @@ export function createArpStrip(store: Store) {
       el('span', { class: 'patch-label', text: 'Arp' }),
       mode.element,
       rhythm.element,
-      steps,
+      rhythmEditor,
       rate.element,
       gate.element,
       octaveCell,
@@ -116,8 +144,17 @@ export function createArpStrip(store: Store) {
         rhythmSelect.value = pattern;
       }
     }
-    steps.replaceChildren(...[...pattern].map(c => el('span', { class: `arp-step s${c === '-' ? 'rest' : c === '_' ? 'tie' : c}`, title: STEP_TITLES[c] })));
-    steps.title = `${pattern.length} step${pattern.length === 1 ? '' : 's'}, repeating`;
+    steps.replaceChildren(
+      ...[...pattern].map((c, i) =>
+        el('button', {
+          class: `arp-step s${c === '-' ? 'rest' : c === '_' ? 'tie' : c}`,
+          title: `Step ${i + 1}: ${STEP_TITLES[c].toLowerCase()}. Click to change (play, accent, rest, hold on); Shift+click or right-click goes back`,
+          data: { index: String(i) },
+        }),
+      ),
+    );
+    shorter.disabled = pattern.length <= 1;
+    longer.disabled = pattern.length >= MAX_ARP_STEPS;
   }
 
   store.subscribe(render);

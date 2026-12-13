@@ -137,10 +137,8 @@ add fields to the song can do so without breaking old songs or games.
 - **Chord and scale tools (S–M).** Highlight the scale in the piano roll,
   snap to it, and enter chords with one click.
 - ~~**Arpeggiator (M).**~~ Done: `Track.arp`, with a Chord mode for
-  rhythmic repeated chords. Still to do:
-  - **A rhythm editor (S):** click the step boxes to cycle play, accent,
-    rest and hold, and change the length. The format (`steps`) already
-    takes any rhythm.
+  rhythmic repeated chords, and a rhythm editor (click the step boxes).
+  Still to do:
   - **Note-order patterns (S–M):** written orders ("1 3 2 4"), beyond the
     built-in modes, and per-step octave or velocity lanes.
   - **Swing, and latch/hold (S).**
