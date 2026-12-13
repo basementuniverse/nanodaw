@@ -1,5 +1,5 @@
 import { barBeatAt, songEnd, type Song, type Tick, type Track } from '@basementuniverse/song-runtime';
-import { deleteTrack } from '../state/edits';
+import { addTrack, deleteTrack, duplicateTrack } from '../state/edits';
 import { addMarker } from '../state/marker-edits';
 import type { Store } from '../state/store';
 import { clearNotes, deleteTime, duplicateTime, flattenTempo, insertTime, keepTime, setSongEnd, setSongLoop } from '../state/time-edits';
@@ -42,6 +42,30 @@ export function duplicateRange(store: Store) {
   const [from, to] = range;
   store.edit(`Duplicate ${rangeLabel(store.song, range)}`, s => duplicateTime(s, from, to));
   store.setView({ loop: [to, to + (to - from)] });
+}
+
+/** Add an empty track after the selected one (or at the end), and select it */
+export function newTrack(store: Store) {
+  let id: string | null = null;
+  store.edit('New track', s => {
+    const result = addTrack(s, store.view.selected ?? undefined);
+    id = result.id;
+    return result.song;
+  });
+  if (id) store.setView({ selected: id });
+}
+
+/** Copy the selected track, and select the copy */
+export function duplicateSelectedTrack(store: Store) {
+  const track = store.song.tracks.find(t => t.id === store.view.selected);
+  if (!track) return;
+  let id: string | null = null;
+  store.edit(`Duplicate ${track.name}`, s => {
+    const result = duplicateTrack(s, track.id);
+    id = result.id;
+    return result.song;
+  });
+  if (id) store.setView({ selected: id });
 }
 
 /** The arrangement's Edit menu: edits to time between the locators, the song's loop and end, tracks */
@@ -121,9 +145,22 @@ export function editMenuEntries(store: Store): MenuEntry[] {
       run: () => store.edit('One tempo', s => flattenTempo(s, bpm)),
     });
   }
+  entries.push(
+    { heading: 'Tracks' },
+    {
+      label: track ? `New track after ${track.name}` : 'New track',
+      title: 'An empty track playing the basic patch, routed like the track above it',
+      run: () => newTrack(store),
+    },
+  );
   if (track) {
     entries.push(
-      { heading: 'Track' },
+      {
+        label: `Duplicate ${track.name}`,
+        shortcut: 'Ctrl+Shift+D',
+        title: 'Copy its notes, settings, routing and automation into a new track playing the same patch',
+        run: () => duplicateSelectedTrack(store),
+      },
       {
         label: `Delete ${track.name}`,
         disabled: song.tracks.length < 2,

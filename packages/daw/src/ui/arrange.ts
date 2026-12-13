@@ -8,7 +8,7 @@ import { TimeView, trackColour } from '../view/time-view';
 import { Fader, faderGain, formatDb, formatPan, Knob, linear } from './controls';
 import { Canvas, el } from './dom';
 import { showError } from './dialogs';
-import { editMenuEntries } from './edit-menu';
+import { duplicateSelectedTrack, editMenuEntries, newTrack } from './edit-menu';
 import { icon } from './icons';
 import { inlineInput } from './inline-input';
 import { LAYERS, LayerPreview } from './layers';
@@ -183,6 +183,8 @@ export function createArrange(store: Store, engine: Engine) {
     },
     icon('fit'),
   );
+  const add = el('button', { class: 'tool small', title: 'New track', on: { click: () => newTrack(store) } }, icon('plus'));
+  const duplicate = el('button', { class: 'tool small', title: 'Duplicate the selected track (Ctrl+Shift+D)', on: { click: () => duplicateSelectedTrack(store) } }, icon('copy'));
   const editButton = el('button', { class: 'menu-button small', text: 'Edit', title: 'Edit the bars between the locators, the song’s loop and end, and tracks' });
   const editMenu = dropdown(editButton, () => editMenuEntries(store), e => showError('Couldn’t do that', e));
   const lanesWrap = el('div', { class: 'lanes-wrap' }, lanes.element);
@@ -192,7 +194,7 @@ export function createArrange(store: Store, engine: Engine) {
     el(
       'div',
       { class: 'arrange-head' },
-      el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, editMenu, new LayerPreview(store, engine).element, fit),
+      el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, add, duplicate, editMenu, new LayerPreview(store, engine).element, fit),
       ruler.element,
     ),
     el('div', { class: 'arrange-body' }, list, lanesWrap),

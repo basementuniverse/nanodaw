@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { SubtractivePatch } from '@basementuniverse/song-runtime';
 import {
   addPatch,
+  addTrack,
   BASIC_PATCH,
   deletePatch,
+  duplicateTrack,
   freePatchName,
   newSong,
   renamePatch,
@@ -152,5 +154,67 @@ describe('patch edits', () => {
     const song = addPatch(twoTracks(), 'spare', BASIC_PATCH);
     expect(deletePatch(song, song.tracks[0].patch)).toBe(song);
     expect('spare' in deletePatch(song, 'spare').patches).toBe(false);
+  });
+});
+
+describe('adding tracks', () => {
+  it('adds an empty track after another, routed like it, with names and ids that do not clash', () => {
+    let song = newSong();
+    song = { ...song, tracks: [...song.tracks, { id: 't2', name: 'Track 2', patch: 'basic', notes: [] }], edges: [...song.edges, ['t2', 'master']] };
+    const { song: next, id } = addTrack(song, 't1');
+    expect(id).toBe('t3');
+    expect(next.tracks.map(t => t.id)).toEqual(['t1', 't3', 't2']);
+    expect(next.tracks[1]).toEqual({ id: 't3', name: 'Track 3', patch: 'basic', notes: [] });
+    expect(next.edges.filter(e => e[0] === 't3')).toEqual([
+      ['t3', 'master'],
+      ['t3', 'delay', 0.15],
+      ['t3', 'reverb', 0.3],
+    ]);
+    expect(addTrack(song).song.tracks.at(-1)!.id).toBe('t3');
+  });
+
+  it('skips ids nodes use, and adds the basic patch if the song has none', () => {
+    const song = { ...newSong(), patches: { lead: BASIC_PATCH }, nodes: { ...newSong().nodes, t2: { type: 'reverb' as const, decay: 2 } } };
+    song.tracks = [{ ...song.tracks[0], patch: 'lead' }];
+    const { song: next, id } = addTrack(song);
+    expect(id).toBe('t3');
+    expect(next.patches.basic).toBe(BASIC_PATCH);
+    expect(next.tracks[1].patch).toBe('basic');
+  });
+
+  it('routes a track in an empty song to master, and puts it under its neighbour in the graph', () => {
+    const song = setGraphPositions(newSong(), { t1: [10, 20] });
+    expect(addTrack({ ...song, tracks: [], edges: [] }).song.edges).toEqual([['t1', 'master']]);
+    expect((addTrack(song, 't1').song.ui as { graph: Record<string, number[]> }).graph.t2).toEqual([10, 96]);
+  });
+
+  it('duplicates a track with its notes, settings, routing, automation and macro targets', () => {
+    const base = newSong();
+    const song = {
+      ...base,
+      tracks: [{ ...base.tracks[0], name: 'Lead', gain: 0.5, layer: 'melody', notes: [[0, 240, 60, 100]] as [number, number, number, number][] }],
+      automation: { 't1.filter.cutoff': [[0, 500]] as [number, number][], 't1>reverb': [[0, 0.2]] as [number, number][], 'reverb.mix': [[0, 1]] as [number, number][] },
+      macros: [{ id: 'm1', value: 0.5, to: [['t1.gain', 0, 1] as [string, number, number]] }],
+    };
+    const { song: next, id } = duplicateTrack(song, 't1');
+    expect(id).toBe('t1-2');
+    const copy = next.tracks[1];
+    expect(copy).toMatchObject({ id: 't1-2', name: 'Lead copy', gain: 0.5, layer: 'melody', patch: 'basic' });
+    expect(copy.notes).toEqual(song.tracks[0].notes);
+    expect(copy.notes[0]).not.toBe(song.tracks[0].notes[0]);
+    expect(next.edges.slice(0, 2)).toEqual([
+      ['t1', 'master'],
+      ['t1-2', 'master'],
+    ]);
+    expect(next.edges.filter(e => e[0] === 't1-2')).toHaveLength(3);
+    expect(Object.keys(next.automation!)).toEqual(['t1.filter.cutoff', 't1-2.filter.cutoff', 't1>reverb', 't1-2>reverb', 'reverb.mix']);
+    expect(next.macros![0].to.map(t => t[0])).toEqual(['t1.gain', 't1-2.gain']);
+    expect(duplicateTrack(next, 't1-2').song.tracks.map(t => [t.id, t.name])).toEqual([
+      ['t1', 'Lead'],
+      ['t1-2', 'Lead copy'],
+      ['t1-3', 'Lead copy 2'],
+    ]);
+    expect(duplicateTrack({ ...song, tracks: [{ ...song.tracks[0], id: 'viola-1', name: 'Viola 1' }], edges: [] }, 'viola-1').song.tracks[1]).toMatchObject({ id: 'viola-2', name: 'Viola 1 copy' });
+    expect(duplicateTrack(song, 'gone').song).toBe(song);
   });
 });

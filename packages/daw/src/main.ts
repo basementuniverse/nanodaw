@@ -9,7 +9,7 @@ import { Store } from './state/store';
 import { createArrange } from './ui/arrange';
 import { showDialog, showError, toast } from './ui/dialogs';
 import { createDock } from './ui/dock';
-import { duplicateRange } from './ui/edit-menu';
+import { duplicateRange, duplicateSelectedTrack } from './ui/edit-menu';
 import { importMidi } from './ui/import-dialog';
 import { el, typing } from './ui/dom';
 import { installParamMenus } from './ui/param-menu';
@@ -153,6 +153,7 @@ window.addEventListener('keydown', e => {
     else if (key === 's') void run(async () => (await saveSong(store, { as: e.shiftKey })) && toast('Saved'), 'Couldn’t save');
     else if (key === 'o') void run(() => confirmDiscard(store) && openSong(store), 'Couldn’t open that song');
     else if (key === 'd' && !e.shiftKey) duplicateRange(store);
+    else if (key === 'd') duplicateSelectedTrack(store);
     else return;
     e.preventDefault();
     return;

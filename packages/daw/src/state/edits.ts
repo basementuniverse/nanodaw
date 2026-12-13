@@ -1,4 +1,4 @@
-import { usedPatches, type AnyPatch, type FmPatch, type Master, type Patch, type Song, type StackPatch, type SubtractivePatch, type Track, type WavetablePatch, type Zone } from '@basementuniverse/song-runtime';
+import { usedPatches, type AnyPatch, type AutoPoint, type Edge, type FmPatch, type MacroTarget, type Master, type Note, type Patch, type Song, type StackPatch, type SubtractivePatch, type Track, type WavetablePatch, type Zone } from '@basementuniverse/song-runtime';
 import { moveTargets, withoutTargets } from './macro-edits';
 
 // Pure song edits: each takes a song and returns a new one, sharing what
@@ -240,6 +240,111 @@ export function deletePatch(song: Song, name: string): Song {
   const patches = { ...song.patches };
   delete patches[name];
   return { ...song, patches };
+}
+
+// ---- adding tracks -------------------------------------------------------------
+
+/** Ids a track can't take: other tracks', nodes', and the reserved ones */
+function takenIds(song: Song): Set<string> {
+  return new Set([...song.tracks.map(t => t.id), ...Object.keys(song.nodes), 'master', 'macro']);
+}
+
+/** "t1", "t2", ...; or for a copy of "lead", "lead-2", "lead-3"...: a track id not used yet */
+export function freeTrackId(song: Song, copyOf?: string): string {
+  const taken = takenIds(song);
+  if (!copyOf) {
+    for (let i = 1; ; i++) if (!taken.has(`t${i}`)) return `t${i}`;
+  }
+  const stem = copyOf.replace(/-\d+$/, '');
+  for (let i = 2; ; i++) if (!taken.has(`${stem}-${i}`)) return `${stem}-${i}`;
+}
+
+/** "Track 1", "Track 2"...; or for a copy of "Lead", "Lead copy", "Lead copy 2"...: a track name not used yet */
+export function freeTrackName(song: Song, copyOf?: string): string {
+  const taken = new Set(song.tracks.map(t => t.name));
+  if (!copyOf) {
+    for (let i = 1; ; i++) if (!taken.has(`Track ${i}`)) return `Track ${i}`;
+  }
+  const stem = `${copyOf.replace(/ copy( \d+)?$/, '')} copy`;
+  if (!taken.has(stem)) return stem;
+  for (let i = 2; ; i++) if (!taken.has(`${stem} ${i}`)) return `${stem} ${i}`;
+}
+
+/** Put a track straight after another (or at the end) */
+function insertTrack(song: Song, track: Track, after?: string): Track[] {
+  const index = after === undefined ? -1 : song.tracks.findIndex(t => t.id === after);
+  const tracks = song.tracks.slice();
+  tracks.splice(index < 0 ? tracks.length : index + 1, 0, track);
+  return tracks;
+}
+
+/** Place a new track's routing node under another's, if that one was moved by hand */
+function placeUnder(song: Song, id: string, model: string | undefined): Song {
+  const at = model === undefined ? undefined : dawUi(song).graph?.[model];
+  return at ? setGraphPositions(song, { [id]: [at[0], at[1] + 76] }) : song;
+}
+
+/**
+ * Add an empty track playing the basic patch (adding it, if the song has
+ * none), after another track or at the end. It's routed like that track
+ * (or the first track), or straight to master. Returns the song and the
+ * new track's id.
+ */
+export function addTrack(song: Song, after?: string): { song: Song; id: string } {
+  const id = freeTrackId(song);
+  let patch = Object.entries(song.patches).find(([name, p]) => name === 'basic' && p.type !== 'stack')?.[0];
+  let next = song;
+  if (!patch) {
+    patch = freePatchName(song, 'basic');
+    next = addPatch(song, patch, BASIC_PATCH);
+  }
+  const model = song.tracks.find(t => t.id === after) ?? song.tracks[0];
+  const sends = model ? song.edges.filter(([from]) => from === model.id) : [];
+  const edges: Edge[] = sends.length ? sends.map(([, to, gain]): Edge => (gain === undefined ? [id, to] : [id, to, gain])) : [[id, 'master']];
+  next = {
+    ...next,
+    tracks: insertTrack(song, { id, name: freeTrackName(song), patch, notes: [] }, after),
+    edges: [...song.edges, ...edges],
+  };
+  return { song: placeUnder(next, id, after), id };
+}
+
+/**
+ * Copy a track, straight after it: its notes, settings, routing,
+ * automation and macro targets. The copy plays the same patch. Returns the
+ * song and the copy's id (null if there's no such track).
+ */
+export function duplicateTrack(song: Song, id: string): { song: Song; id: string | null } {
+  const old = song.tracks.find(t => t.id === id);
+  if (!old) return { song, id: null };
+  const copyId = freeTrackId(song, id);
+  const track: Track = { ...old, id: copyId, name: freeTrackName(song, old.name), notes: old.notes.map(n => n.slice() as Note) };
+  // A path that belongs to the track ("lead.gain", "lead>reverb"), renamed for the copy
+  const rename = (path: string) => (path.startsWith(`${id}.`) || path.startsWith(`${id}>`) ? copyId + path.slice(id.length) : null);
+  // Each copied edge, point list and target goes just after its original, so the file reads in order
+  let next: Song = {
+    ...song,
+    tracks: insertTrack(song, track, id),
+    edges: song.edges.flatMap((e): Edge[] => (e[0] === id ? [e, [copyId, ...e.slice(1)] as Edge] : [e])),
+  };
+  if (song.automation) {
+    next.automation = Object.fromEntries(
+      Object.entries(song.automation).flatMap(([path, points]) => {
+        const to = rename(path);
+        return to ? [[path, points], [to, points.map(p => p.slice() as AutoPoint)]] : [[path, points]];
+      }),
+    );
+  }
+  if (song.macros?.some(m => m.to.some(t => rename(t[0])))) {
+    next.macros = song.macros.map(m => ({
+      ...m,
+      to: m.to.flatMap((t): MacroTarget[] => {
+        const to = rename(t[0]);
+        return to ? [t, [to, ...t.slice(1)] as MacroTarget] : [t];
+      }),
+    }));
+  }
+  return { song: placeUnder(next, copyId, id), id: copyId };
 }
 
 /** Delete a track, with its routing and automation */
