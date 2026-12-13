@@ -2,7 +2,7 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-All nine phases are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, FM and wavetable synths, and export to the game (layers and markers for reactive music). The Portal game (`../portal-game`) plays its music with the runtime. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md). Ideas for what could come next are in [docs/future-ideas.md](docs/future-ideas.md).
+All nine phases are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, FM and wavetable synths, and export to the game (layers and markers for reactive music). The Portal game (`../portal-game`) plays its music with the runtime. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md). Step-by-step instructions for building, running and publishing are in [docs/how-to.md](docs/how-to.md), and ideas for what could come next are in [docs/future-ideas.md](docs/future-ideas.md).
 
 ## Packages
 
