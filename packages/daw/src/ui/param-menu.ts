@@ -1,14 +1,18 @@
 import { ccName, type MidiLearn } from '../audio/midi-learn';
 import type { LiveInput } from '../audio/live-input';
 import { setLane } from '../state/fx-edits';
+import { addMacro, addTarget, driverOf, freeMacroId, freeMacroName, macroIdOf, macroName, macroPath, removeTarget } from '../state/macro-edits';
 import type { Store } from '../state/store';
-import { paramInfo } from '../view/params';
+import { paramInfo, type ParamInfo } from '../view/params';
+import { toast } from './dialogs';
 import { contextMenu, type MenuEntry } from './menu';
 
 // Every knob and fader for a value that can move while the song plays
 // carries its param path (data-param). Right-clicking one offers its
-// automation lane and MIDI learn, and the controls show which values a lane
-// overrides and which a controller knob drives.
+// automation lane, MIDI learn and macros, and the controls show which
+// values a lane overrides, which a controller knob drives and which a
+// macro sets. A value a macro sets can't be changed by hand (or automated,
+// or MIDI-learned): the macro's range decides it.
 
 /** Mark a control as driving a param */
 export function bindParam(element: HTMLElement, path: string) {
@@ -27,12 +31,55 @@ export function showLane(store: Store, path: string) {
   store.setView({ dock: 'automation', lane: path });
 }
 
+/** Whether a knob's scale moves in equal ratios (Hz, rates): a macro range on it is 'exp' */
+function ratioScale(info: ParamInfo): boolean {
+  const [a, b, middle] = [0, 1, 0.5].map(p => info.scale.toValue(p));
+  return a > 0 && b > 0 && Math.abs(middle - Math.sqrt(a * b)) < 1e-6 * Math.max(a, b);
+}
+
+/** Open the routing view with a macro selected, where its targets and ranges are */
+export function showMacro(store: Store, id: string) {
+  store.setView({ dock: 'routing', node: macroPath(id) });
+}
+
+/** Let a macro set a value: a new macro, or one there is. The range starts at the value, so nothing changes yet */
+export function addToMacro(store: Store, path: string, id: string | null) {
+  const info = paramInfo(store.song, path);
+  if (!info) return;
+  const read = info.read(store.song);
+  const value = Number.isFinite(read) ? read : info.default;
+  const curve = ratioScale(info) && value > 0 ? 'exp' : 'lin';
+  store.edit(`Add ${info.label} to a macro`, s => {
+    let next = s;
+    let macro = id;
+    if (!macro) {
+      macro = freeMacroId(s);
+      next = addMacro(next, macro, freeMacroName(s));
+    }
+    return addTarget(next, macro, path, value, value, curve);
+  });
+}
+
 export function paramMenuEntries(store: Store, learn: MidiLearn, live: LiveInput, path: string): MenuEntry[] {
   const info = paramInfo(store.song, path);
   if (!info) return [];
   const lane = store.song.automation?.[path];
   const cc = learn.mappingFor(path);
   const entries: MenuEntry[] = [{ heading: `${info.group} · ${info.label}` }];
+
+  // Set by a macro: that's all it can be until it's taken off
+  const driver = driverOf(store.song, path);
+  if (driver) {
+    const [, min, max] = driver.target;
+    const name = macroName(driver.macro);
+    entries.push(
+      { label: `Show macro “${name}”`, run: () => showMacro(store, driver.macro.id) },
+      { label: `Remove from “${name}”`, run: () => store.edit(`Remove ${info.label} from ${name}`, s => removeTarget(s, path)) },
+      { note: `Set by macro “${name}”: ${info.format(min)} to ${info.format(max)}` },
+    );
+    return entries;
+  }
+
   entries.push({ label: lane?.length ? 'Show automation lane' : 'Automate', run: () => showLane(store, path) });
   if (lane?.length) {
     entries.push({ label: 'Remove automation', run: () => store.edit(`Remove ${info.label} automation`, s => setLane(s, path, [])) });
@@ -51,6 +98,19 @@ export function paramMenuEntries(store: Store, learn: MidiLearn, live: LiveInput
   }
   if (cc) entries.push({ label: `Forget ${ccName(cc)}`, run: () => learn.forget(path) });
   if (lane?.length) entries.push({ note: 'Automated: the lane sets this value while the song plays' });
+
+  // Macros: any value but a macro's own, and not while a lane sets it
+  if (macroIdOf(path) === null) {
+    entries.push({ heading: 'Add to macro' });
+    if (lane?.length) entries.push({ note: 'Remove its automation first: a value has one driver' });
+    else {
+      for (const macro of store.song.macros ?? []) entries.push({ label: macroName(macro), run: () => addToMacro(store, path, macro.id) });
+      entries.push({ label: 'New macro', title: 'A new macro that sets this value (then set its range in Routing)', run: () => addToMacro(store, path, null) });
+    }
+  } else {
+    const id = macroIdOf(path)!;
+    entries.push({ label: 'Show targets', run: () => showMacro(store, id) });
+  }
   return entries;
 }
 
@@ -65,6 +125,18 @@ export function installParamMenus(store: Store, learn: MidiLearn, live: LiveInpu
     contextMenu(e.clientX, e.clientY, entries, onError);
   });
 
+  // A value a macro sets doesn't take drags, wheels, double-clicks or keys
+  const block = (e: Event) => {
+    const target = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-param].driven');
+    if (!target) return;
+    if (e instanceof PointerEvent && e.button !== 0) return;
+    if (e instanceof KeyboardEvent && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) return;
+    e.stopPropagation();
+    if (e.type !== 'wheel') e.preventDefault();
+    if (e.type === 'pointerdown') toast(`Set by macro “${target.dataset.macro}”: right-click to change that`);
+  };
+  for (const type of ['pointerdown', 'wheel', 'dblclick', 'keydown']) document.addEventListener(type, block, { capture: true });
+
   let frame = 0;
   const decorate = () => {
     frame = 0;
@@ -72,7 +144,11 @@ export function installParamMenus(store: Store, learn: MidiLearn, live: LiveInpu
     for (const element of document.querySelectorAll<HTMLElement>('[data-param]')) {
       const path = element.dataset.param!;
       const cc = learn.mappingFor(path);
-      element.classList.toggle('automated', !!automation[path]?.length);
+      const driver = driverOf(store.song, path);
+      element.classList.toggle('driven', !!driver);
+      if (driver) element.dataset.macro = macroName(driver.macro);
+      else delete element.dataset.macro;
+      element.classList.toggle('automated', !driver && !!automation[path]?.length);
       element.classList.toggle('mapped', !!cc);
       element.classList.toggle('learning', learn.learning === path);
       if (cc) element.dataset.cc = ccName(cc);

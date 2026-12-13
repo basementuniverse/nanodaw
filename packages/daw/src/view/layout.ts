@@ -5,7 +5,7 @@ const ROW = 76;
 
 /**
  * Default positions: tracks on the left, each effect one column right of
- * whatever feeds it, master on the far right.
+ * whatever feeds it, master on the far right, and macros in a row above.
  */
 export function autoLayout(song: Song): Record<string, [number, number]> {
   const depth = new Map<string, number>(song.tracks.map(t => [t.id, 0]));
@@ -28,6 +28,7 @@ export function autoLayout(song: Song): Record<string, [number, number]> {
     const offset = ((tallest - column.length) * ROW) / 2;
     column.forEach((id, i) => (positions[id] = [d * COLUMN, offset + i * ROW]));
   }
+  (song.macros ?? []).forEach((m, i) => (positions[`macro.${m.id}`] = [i * 190, -ROW * 1.6]));
   return positions;
 }
 

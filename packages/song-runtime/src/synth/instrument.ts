@@ -1,4 +1,4 @@
-import type { Lfo, LfoName, LfoTarget, Patch, Rate } from '../format/types';
+import type { AnyPatch, Lfo, LfoName, LfoTarget, Patch, Rate } from '../format/types';
 import type { ParamRegistry } from '../engine/params';
 import { holdAt, midiToHz } from '../util/math';
 import { hash, stream } from '../util/random';
@@ -72,7 +72,31 @@ function freeChainKey(patch: Patch): string {
   return JSON.stringify(LFOS.map(n => patch[n] && (patch[n].mode ?? 'free') === 'free' && [patch[n].wave, patch[n].to.map(([t]) => t)]));
 }
 
-export class Instrument {
+/**
+ * What plays a track's notes: one synth (`Instrument`), or a stack of them
+ * (`StackInstrument`). The scheduler and live input only use this.
+ */
+export interface TrackSound {
+  /** Connect this to the track's channel */
+  readonly output: AudioNode;
+  /** Start a note; `end` is when it's released, or Infinity to hold it until `noteOff`. Returns what `noteOff` takes */
+  noteOn(time: number, key: number, velocity: number, end: number, noteSeed: number): unknown;
+  noteOff(note: unknown, time: number): void;
+  /** Release every note still held at a time, as if it ended there */
+  releaseAll(time: number): void;
+  /** Silence every note quickly, from a time */
+  allOff(time: number): void;
+  /** Stop everything it started */
+  dispose(time?: number): void;
+  /**
+   * Play an edited patch (`patches` is the song's, for a stack's zones) from
+   * now. The caller makes sure its shape hasn't changed (the same type, and
+   * for a stack the same zones). True if anything changed.
+   */
+  follow(patch: AnyPatch, patches: Record<string, AnyPatch>, time: number): boolean;
+}
+
+export class Instrument implements TrackSound {
   /** Connect this to the track's channel */
   public readonly output: GainNode;
   private readonly input: GainNode;
@@ -107,6 +131,12 @@ export class Instrument {
   /** The patch the next notes use */
   public get current(): Patch {
     return this.patch;
+  }
+
+  public follow(patch: AnyPatch, _patches: Record<string, AnyPatch>, time: number): boolean {
+    if (patch === this.patch || patch.type === 'stack') return false;
+    this.setPatch(patch, time);
+    return true;
   }
 
   /**
@@ -258,7 +288,8 @@ export class Instrument {
   }
 
   /** Release a note at a time */
-  public noteOff(voice: Voice, time: number) {
+  public noteOff(note: unknown, time: number) {
+    const voice = note as Voice;
     voice.end = time;
     for (const e of voice.envs) release(e.param, time, e.env.release, e.base);
     voice.stopAt(time + Math.max(0.02, voice.tail * 2) + 0.05);

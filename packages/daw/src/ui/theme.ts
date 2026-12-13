@@ -16,6 +16,7 @@ export const theme = {
   text3: '#5d646d',
   accent: '#e8a33d',
   teal: '#57b6a9',
+  macro: '#a98be0',
   cursor: '#e8a33d',
   playhead: '#f2f2f2',
   loop: 'rgba(87,182,169,0.55)',

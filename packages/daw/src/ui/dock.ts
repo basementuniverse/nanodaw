@@ -9,6 +9,7 @@ import { showError } from './dialogs';
 import { createPatchEditor } from './patch-editor';
 import { createPianoRoll } from './piano-roll';
 import { createAutomation } from './automation';
+import { createMacroStrip } from './macro-strip';
 import { createRouting } from './routing';
 
 /** The bottom panel: piano roll, patch and routing, as tabs, with a draggable top edge */
@@ -17,6 +18,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
   const patch = createPatchEditor(store);
   const routing = createRouting(store, e => showError('Couldn’t do that', e));
   const automation = createAutomation(store, engine, e => showError('Couldn’t do that', e));
+  const macros = createMacroStrip(store);
 
   const tab = (id: View['dock'], label: string) =>
     el('button', { class: 'tab', text: label, data: { tab: id }, on: { click: () => store.setView({ dock: id }) } });
@@ -72,6 +74,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     { class: 'dock' },
     handle,
     el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), piano.tools, ghosts, keyboard, midi),
+    macros.element,
     pianoPane,
     patchPane,
     routingPane,

@@ -1,4 +1,5 @@
-import type { FmPatch, Master, Patch, Song, SubtractivePatch, Track, WavetablePatch } from '@basementuniverse/song-runtime';
+import { usedPatches, type AnyPatch, type FmPatch, type Master, type Patch, type Song, type StackPatch, type SubtractivePatch, type Track, type WavetablePatch, type Zone } from '@basementuniverse/song-runtime';
+import { moveTargets, withoutTargets } from './macro-edits';
 
 // Pure song edits: each takes a song and returns a new one, sharing what
 // didn't change. Values equal to the format's defaults are left out, so
@@ -176,9 +177,35 @@ export function setPatchValue(song: Song, name: string, path: Path, value: unkno
   return setIn(song, ['patches', name, ...path], value);
 }
 
-/** The tracks that use a patch */
+/** The tracks that play a patch: as their own patch, or in a zone of their stack */
 export function patchUsers(song: Song, name: string): Track[] {
-  return song.tracks.filter(t => t.patch === name);
+  return song.tracks.filter(t => {
+    if (t.patch === name) return true;
+    const patch = song.patches[t.patch];
+    return patch?.type === 'stack' && patch.zones.some(z => z.patch === name);
+  });
+}
+
+/** The stacks with a zone that plays a patch */
+export function stacksUsing(song: Song, name: string): string[] {
+  return Object.entries(song.patches)
+    .filter(([, p]) => p.type === 'stack' && p.zones.some(z => z.patch === name))
+    .map(([n]) => n);
+}
+
+/** Patches nothing plays: no track, and no stack a track plays */
+export function unusedPatches(song: Song): string[] {
+  const used = usedPatches(song);
+  return Object.keys(song.patches).filter(name => !used.has(name));
+}
+
+/** Delete every patch nothing plays */
+export function removeUnusedPatches(song: Song): Song {
+  const unused = unusedPatches(song);
+  if (!unused.length) return song;
+  const patches = { ...song.patches };
+  for (const name of unused) delete patches[name];
+  return { ...song, patches };
 }
 
 /** "pad", "pad 2", "pad 3"...: a patch name not used yet */
@@ -189,22 +216,27 @@ export function freePatchName(song: Song, base: string): string {
 }
 
 /** Add a patch, optionally giving it to a track */
-export function addPatch(song: Song, name: string, patch: Patch, trackId?: string): Song {
+export function addPatch(song: Song, name: string, patch: AnyPatch, trackId?: string): Song {
   const next = { ...song, patches: { ...song.patches, [name]: patch } };
   return trackId ? updateTrack(next, trackId, { patch: name }) : next;
 }
 
-/** Rename a patch, and every track's reference to it */
+/** Rename a patch, and every track's and zone's reference to it */
 export function renamePatch(song: Song, from: string, to: string): Song {
   if (from === to || !song.patches[from] || song.patches[to]) return song;
   // Keep the order of patches, so the file diffs cleanly
-  const patches = Object.fromEntries(Object.entries(song.patches).map(([k, v]) => [k === from ? to : k, v]));
+  const patches = Object.fromEntries(
+    Object.entries(song.patches).map(([k, v]): [string, AnyPatch] => [
+      k === from ? to : k,
+      v.type === 'stack' && v.zones.some(z => z.patch === from) ? { ...v, zones: v.zones.map(z => (z.patch === from ? { ...z, patch: to } : z)) } : v,
+    ]),
+  );
   return { ...song, patches, tracks: song.tracks.map(t => (t.patch === from ? { ...t, patch: to } : t)) };
 }
 
-/** Delete a patch that no track uses */
+/** Delete a patch that no track or stack uses */
 export function deletePatch(song: Song, name: string): Song {
-  if (!song.patches[name] || patchUsers(song, name).length) return song;
+  if (!song.patches[name] || song.tracks.some(t => t.patch === name) || stacksUsing(song, name).length) return song;
   const patches = { ...song.patches };
   delete patches[name];
   return { ...song, patches };
@@ -218,8 +250,88 @@ export function deleteTrack(song: Song, id: string): Song {
     tracks: song.tracks.filter(t => t.id !== id),
     edges: song.edges.filter(([from, to]) => from !== id && to !== id),
   };
-  if (song.automation) {
-    next.automation = Object.fromEntries(Object.entries(song.automation).filter(([path]) => !path.startsWith(`${id}.`) && !path.startsWith(`${id}>`)));
+  const gone = (path: string) => path.startsWith(`${id}.`) || path.startsWith(`${id}>`);
+  if (song.automation) next.automation = Object.fromEntries(Object.entries(song.automation).filter(([path]) => !gone(path)));
+  return withoutTargets(next, gone);
+}
+
+// ---- stacks -------------------------------------------------------------------
+
+/** A zone id from a patch name ("warm pad" → "warm-pad"), not used yet in the stack */
+export function freeZoneId(stack: StackPatch, patchName: string): string {
+  const base = patchName.trim().replace(/[\s.>]+/g, '-').replace(/^-|-$/g, '') || 'zone';
+  const taken = new Set(stack.zones.map(z => z.id));
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
+}
+
+function stackOf(song: Song, name: string): StackPatch | null {
+  const patch = song.patches[name];
+  return patch?.type === 'stack' ? patch : null;
+}
+
+const ZONE_DEFAULTS: Partial<Record<keyof Zone, unknown>> = { gain: 1, pan: 0, transpose: 0, mute: false };
+
+/** Change a zone's patch, range, transpose, level, pan or mute. `undefined` (or the default) leaves a value out */
+export function setZone(song: Song, stackName: string, zoneId: string, change: Partial<Omit<Zone, 'id'>>): Song {
+  const stack = stackOf(song, stackName);
+  const index = stack?.zones.findIndex(z => z.id === zoneId) ?? -1;
+  if (!stack || index < 0) return song;
+  const old = stack.zones[index];
+  const zone: Partial<Zone> = { ...old, ...change };
+  let changed = false;
+  for (const key of Object.keys(change) as (keyof Zone)[]) {
+    const v = zone[key];
+    const full = (key === 'keys' || key === 'velocity') && Array.isArray(v) && v[0] <= 0 && v[1] >= 127;
+    if (v === undefined || v === ZONE_DEFAULTS[key] || full) delete zone[key];
+    if (JSON.stringify(zone[key]) !== JSON.stringify(old[key])) changed = true;
   }
-  return next;
+  if (!changed) return song;
+  const zones = stack.zones.slice();
+  zones[index] = zone as Zone;
+  return { ...song, patches: { ...song.patches, [stackName]: { ...stack, zones } } };
+}
+
+/** Add a zone playing a patch, over every key; returns the song and the new zone's id */
+export function addZone(song: Song, stackName: string, patchName: string, zone: Partial<Omit<Zone, 'id' | 'patch'>> = {}): { song: Song; id: string | null } {
+  const stack = stackOf(song, stackName);
+  const patch = song.patches[patchName];
+  if (!stack || !patch || patch.type === 'stack') return { song, id: null };
+  const id = freeZoneId(stack, patchName);
+  const next: StackPatch = { ...stack, zones: [...stack.zones, { id, patch: patchName, ...zone }] };
+  return { song: { ...song, patches: { ...song.patches, [stackName]: next } }, id };
+}
+
+/** Remove a zone (a stack keeps at least one), with the automation and macro targets of its values */
+export function removeZone(song: Song, stackName: string, zoneId: string): Song {
+  const stack = stackOf(song, stackName);
+  if (!stack || stack.zones.length <= 1 || !stack.zones.some(z => z.id === zoneId)) return song;
+  const next: Song = { ...song, patches: { ...song.patches, [stackName]: { ...stack, zones: stack.zones.filter(z => z.id !== zoneId) } } };
+  const prefixes = song.tracks.filter(t => t.patch === stackName).map(t => `${t.id}.${zoneId}.`);
+  const gone = (path: string) => prefixes.some(p => path.startsWith(p));
+  if (next.automation && Object.keys(next.automation).some(gone)) {
+    next.automation = Object.fromEntries(Object.entries(next.automation).filter(([path]) => !gone(path)));
+  }
+  return withoutTargets(next, gone);
+}
+
+/**
+ * Give a track a new stack with one zone playing its current patch, so it
+ * sounds the same. Its patch values' automation and macro targets move
+ * into the zone ("lead.filter.cutoff" → "lead.pad.filter.cutoff"). Returns
+ * the song and the stack's name.
+ */
+export function makeStack(song: Song, trackId: string, name: string): { song: Song; zone: string | null } {
+  const track = song.tracks.find(t => t.id === trackId);
+  const patch = track && song.patches[track.patch];
+  if (!track || !patch || patch.type === 'stack' || song.patches[name]) return { song, zone: null };
+  const zone = freeZoneId({ type: 'stack', zones: [] }, track.patch);
+  let next = addPatch(song, name, { type: 'stack', zones: [{ id: zone, patch: track.patch }] }, trackId);
+  // The track's own level and pan stay; everything else was the patch's
+  const own = (path: string) => path.startsWith(`${trackId}.`) && path !== `${trackId}.gain` && path !== `${trackId}.pan`;
+  const rename = (path: string) => (own(path) ? `${trackId}.${zone}.${path.slice(trackId.length + 1)}` : null);
+  if (next.automation && Object.keys(next.automation).some(own)) {
+    next = { ...next, automation: Object.fromEntries(Object.entries(next.automation).map(([path, points]) => [rename(path) ?? path, points])) };
+  }
+  return { song: moveTargets(next, rename), zone };
 }

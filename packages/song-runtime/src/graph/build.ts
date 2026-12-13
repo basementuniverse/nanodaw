@@ -1,8 +1,10 @@
 import type { Note, Song, Track } from '../format/types';
+import { Macros } from '../engine/macros';
 import { ParamRegistry } from '../engine/params';
 import { createFx } from '../fx';
 import { collectSources } from '../synth/sources';
-import { Instrument } from '../synth/instrument';
+import { Instrument, type TrackSound } from '../synth/instrument';
+import { StackInstrument } from '../synth/stack';
 import { TempoMap } from '../time/tempo-map';
 
 // Turns a song into a Web Audio graph:
@@ -10,11 +12,13 @@ import { TempoMap } from '../time/tempo-map';
 //   instrument ─► track gain ─► pan ─► layer ─► mute ─┬─► edges ─► nodes ─► ... ─► master ─► limiter ─► out
 //
 // Edges are post-fader and post-layer, so fading a layer fades its reverb
-// and delay too.
+// and delay too. A track's instrument is one synth, or a stack of them
+// (see synth/stack.ts). Macros are wired last, into the params of
+// everything else (see engine/macros.ts).
 
 export interface TrackRuntime {
   track: Track;
-  instrument: Instrument;
+  instrument: TrackSound;
   /** The track's notes in start order, transposed */
   notes: Note[];
   layer: GainNode;
@@ -27,6 +31,7 @@ export interface BuiltSong {
   tempo: TempoMap;
   params: ParamRegistry;
   tracks: TrackRuntime[];
+  macros: Macros;
   /** Stop everything and disconnect from the destination */
   dispose(): void;
 }
@@ -100,7 +105,10 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
     // Tracks
     const tracks: TrackRuntime[] = song.tracks.map(track => {
       const patch = song.patches[track.patch];
-      const instrument = new Instrument(ctx, patch, params, track.id, seed, start);
+      const instrument: TrackSound =
+        patch.type === 'stack'
+          ? new StackInstrument(ctx, patch, song.patches, params, track.id, seed, start)
+          : new Instrument(ctx, patch, params, track.id, seed, start);
       const fader = ctx.createGain();
       params.add(`${track.id}.gain`, fader.gain, track.gain ?? 1);
       const pan = ctx.createStereoPanner();
@@ -120,7 +128,9 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
       outputs.get(from)!.connect(g).connect(inputs.get(to)!);
     }
 
-    return { tracks, masterOut };
+    const macros = new Macros(ctx, song.macros ?? [], params, start);
+
+    return { tracks, masterOut, macros };
   });
 
   return {
@@ -128,6 +138,7 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
     tempo,
     params,
     tracks: result.tracks,
+    macros: result.macros,
     dispose() {
       for (const t of result.tracks) {
         t.instrument.allOff(ctx.currentTime);

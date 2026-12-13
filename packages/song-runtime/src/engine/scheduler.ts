@@ -52,7 +52,7 @@ export class Scheduler {
     this.loop = options.loop === undefined ? (built.song.loop ?? null) : options.loop;
     for (const [path, points] of Object.entries(built.song.automation ?? {})) {
       const entry = built.params.get(path);
-      if (entry && points.length) this.lanes.set(path, new LaneScheduler(points, entry.params));
+      if (entry && !entry.driven && points.length) this.lanes.set(path, new LaneScheduler(points, entry.params));
     }
     this.refreshSynced();
     for (const t of built.tracks) if (t.track.mute) this.skip.add(t.track.id);
@@ -126,7 +126,7 @@ export class Scheduler {
     const last = new Map(this.synced.map(s => [s.entry, s.last]));
     this.synced = [];
     for (const [path, entry] of this.built.params.entries) {
-      if (entry.synced && !this.lanes.has(path)) this.synced.push({ entry, last: last.get(entry) ?? entry.value });
+      if (entry.synced && !entry.driven && !this.lanes.has(path)) this.synced.push({ entry, last: last.get(entry) ?? entry.value });
     }
   }
 
@@ -144,7 +144,7 @@ export class Scheduler {
     }
     for (const [path, points] of Object.entries(next)) {
       const entry = this.built.params.get(path);
-      if (!entry || !points.length || this.lanes.get(path)?.points === points) continue;
+      if (!entry || entry.driven || !points.length || this.lanes.get(path)?.points === points) continue;
       const lane = new LaneScheduler(points, entry.params);
       this.lanes.set(path, lane);
       if (this.pass && !this.finished) {

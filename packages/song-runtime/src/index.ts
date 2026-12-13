@@ -10,6 +10,8 @@ export { TempoMap, barBeatAt, barToTick, nextBoundary } from './time/tempo-map';
 export { valueAt } from './time/automation';
 export { SongPlayer, type SongPlayerOptions } from './engine/SongPlayer';
 export { songEnd } from './engine/scheduler';
+export { liveValues, livePaths, usedPatches } from './engine/paths';
+export { zonePlays } from './synth/stack';
 export { renderSong, type RenderOptions } from './engine/render';
 export { generateImpulse } from './fx/reverb';
 export { FX_TYPES, fxValues, fxShape } from './fx';

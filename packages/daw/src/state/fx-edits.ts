@@ -1,5 +1,6 @@
 import type { AutoPoint, Edge, FxNode, FxType, Song } from '@basementuniverse/song-runtime';
 import { setGraphPositions, setIn } from './edits';
+import { withoutTargets } from './macro-edits';
 
 // Pure edits to effects, routing and automation.
 
@@ -80,7 +81,8 @@ export function addEdge(song: Song, from: string, to: string, gain = 1): Song {
 export function removeEdge(song: Song, from: string, to: string): Song {
   const i = edgeIndex(song, from, to);
   if (i < 0) return song;
-  return withoutAutomation({ ...song, edges: song.edges.filter((_, j) => j !== i) }, path => path === `${from}>${to}`);
+  const gone = (path: string) => path === `${from}>${to}`;
+  return withoutTargets(withoutAutomation({ ...song, edges: song.edges.filter((_, j) => j !== i) }, gone), gone);
 }
 
 /**
@@ -121,7 +123,8 @@ export function removeFx(song: Song, id: string): Song {
       if (!edgeProblem(next, from, to)) next = addEdge(next, from, to, Math.round((g1 ?? 1) * (g2 ?? 1) * 10000) / 10000);
     }
   }
-  next = withoutAutomation(next, path => path.startsWith(`${id}.`) || path.startsWith(`${id}>`) || path.endsWith(`>${id}`));
+  const gone = (path: string) => path.startsWith(`${id}.`) || path.startsWith(`${id}>`) || path.endsWith(`>${id}`);
+  next = withoutTargets(withoutAutomation(next, gone), gone);
   const ui = next.ui as { graph?: Record<string, unknown> } | undefined;
   if (ui?.graph?.[id]) {
     const graph = { ...ui.graph };

@@ -48,7 +48,8 @@ export interface Song {
   end?: Tick;
   loop?: [Tick, Tick];
   markers?: Marker[];
-  patches: Record<string, Patch>;
+  /** Synth patches, and stacks that play several of them */
+  patches: Record<string, AnyPatch>;
   tracks: Track[];
   /** Buses and effects */
   nodes: Record<string, FxNode>;
@@ -57,6 +58,8 @@ export interface Song {
   master?: Master;
   /** Target path → points; see `docs/phase-1-proposal.md` */
   automation?: Record<string, AutoPoint[]>;
+  /** Named controls that each set several values at once; see `Macro` */
+  macros?: Macro[];
   /** Editor state (node positions, zoom, solo); the runtime ignores it */
   ui?: unknown;
 }
@@ -70,7 +73,7 @@ export interface Track {
   /** Unique across tracks and nodes; used in edges and automation paths */
   id: string;
   name: string;
-  /** A key into `Song.patches` */
+  /** A key into `Song.patches`: a synth patch or a stack */
   patch: string;
   /** The stem group the game can fade, such as "melody" or "bass" */
   layer?: string;
@@ -94,11 +97,73 @@ export interface Master {
   limiter?: boolean;
 }
 
+// ---- macros -----------------------------------------------------------
+
+/**
+ * A named control, 0 to 1, that sets several values at once, each over its
+ * own range: one knob for "brightness" that opens two filters and turns the
+ * reverb down. While a value is a macro's target, the macro sets it (its
+ * own setting in the song is ignored), and it can't also have an automation
+ * lane. The macro itself is a value like any other, at `macro.<id>`: it can
+ * be automated, and a game sets it with `player.setMacro`.
+ */
+export interface Macro {
+  /** Unique among macros, without "." or ">"; the macro's path is `macro.<id>` */
+  id: string;
+  /** What it's called in the DAW (and what a game might show); the id by default */
+  name?: string;
+  /** 0 to 1 */
+  value: number;
+  to: MacroTarget[];
+}
+
+/**
+ * A value the macro sets: its path ("lead.filter.cutoff", "reverb.mix",
+ * "lead>reverb"), and its value when the macro is at 0 and at 1. `min` may
+ * be above `max`. 'exp' moves evenly in ratio (for Hz), and needs both ends
+ * above 0; 'lin' by default.
+ */
+export type MacroTarget = [path: string, min: number, max: number, curve?: 'lin' | 'exp'];
+
 // ---- patches ----------------------------------------------------------
 
+/** A synth patch: a sound source through a filter and an amp */
 export type Patch = SubtractivePatch | FmPatch | WavetablePatch;
 
 export type PatchType = Patch['type'];
+
+/** Anything in `Song.patches`: a synth patch, or a stack of them */
+export type AnyPatch = Patch | StackPatch;
+
+/**
+ * Several synth patches played as one instrument, each over a zone of keys
+ * and velocities: overlapping zones layer, zones side by side split the
+ * keyboard. Each zone's param paths are `<track>.<zone>.<name>`
+ * ("lead.pad.filter.cutoff"), and its level and pan `<track>.<zone>.gain`
+ * and `.pan`.
+ */
+export interface StackPatch {
+  type: 'stack';
+  zones: Zone[];
+}
+
+export interface Zone {
+  /** Unique in the stack, without "." or ">" */
+  id: string;
+  /** A synth patch in `Song.patches` (not a stack) */
+  patch: string;
+  /** The lowest and highest key it plays, inclusive; every key by default */
+  keys?: [low: number, high: number];
+  /** The lowest and highest velocity it plays, inclusive; every velocity by default */
+  velocity?: [low: number, high: number];
+  /** Semitones, added after the zone is chosen */
+  transpose?: number;
+  /** Linear, 1 by default */
+  gain?: number;
+  /** -1 to 1 */
+  pan?: number;
+  mute?: boolean;
+}
 
 /** Seconds, except sustain (0 to 1) */
 export interface Env {

@@ -1,4 +1,4 @@
-import { songEnd, type Edge, type Note, type Patch, type Song, type TempoPoint, type Track } from '@basementuniverse/song-runtime';
+import { songEnd, type AnyPatch, type Edge, type Note, type Song, type TempoPoint, type Track } from '@basementuniverse/song-runtime';
 import { STARTER_PATCHES } from '@basementuniverse/song-tools/starter-patches';
 import { barStart } from '../view/grid';
 import type { MidiFile, MidiNote } from './midi-file';
@@ -200,7 +200,7 @@ function trackId(name: string, taken: Set<string>): string {
 }
 
 /** The patch to use for a choice: one already in the song, else a starter patch */
-function resolvePatch(name: string, song: Song | null): Patch {
+function resolvePatch(name: string, song: Song | null): AnyPatch {
   return song?.patches[name] ?? structuredClone(STARTER_PATCHES[name as keyof typeof STARTER_PATCHES]) ?? structuredClone(STARTER_PATCHES.lead);
 }
 
@@ -221,7 +221,7 @@ export function importSong(file: MidiFile, parts: ImportPart[], options: ImportO
   const pans = spreadPans(parts);
   const kept = parts.filter(p => options.parts[p.id]?.keep);
   const taken = new Set(['master', 'delay', 'reverb', 'ensemble']);
-  const patches: Record<string, Patch> = {};
+  const patches: Record<string, AnyPatch> = {};
   const tracks: Track[] = [];
   const edges: Edge[] = [];
   for (const part of kept) {

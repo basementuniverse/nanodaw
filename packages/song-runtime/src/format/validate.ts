@@ -1,3 +1,4 @@
+import { livePaths } from '../engine/paths';
 import { isNoteValue } from './note-value';
 import type { Song } from './types';
 
@@ -20,13 +21,15 @@ const LFO_TARGETS = [
   'osc1.width', 'osc2.width', 'osc3.width', 'osc1.level', 'osc2.level', 'osc3.level',
   'op1.level', 'op2.level', 'op3.level', 'op4.level', 'position',
 ];
-const PATCH_TYPES = ['subtractive', 'fm', 'wavetable'];
+const PATCH_TYPES = ['subtractive', 'fm', 'wavetable', 'stack'];
 const OP_WAVES = ['sine', 'triangle', 'saw', 'square'];
 const FILTERS = ['lowpass', 'highpass', 'bandpass'];
 const FX = ['bus', 'delay', 'reverb', 'chorus', 'filter', 'eq', 'drive', 'compressor', 'phaser'];
 
 const isObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Ids of tracks, nodes, zones and macros: they're parts of param paths */
+const isId = (v: unknown): v is string => typeof v === 'string' && v !== '' && !/[.>]/.test(v);
 
 /**
  * Check a song's shape and references. It doesn't throw: it returns every
@@ -97,6 +100,10 @@ export function validateSong(input: unknown): Validation {
     }
     if (!PATCH_TYPES.includes(patch.type)) {
       error(`${at}.type`, `Unknown patch type ${JSON.stringify(patch.type)}`);
+      continue;
+    }
+    if (patch.type === 'stack') {
+      stack(at, patch);
       continue;
     }
     optionalNumber(`${at}.voices`, patch.voices, 1, 64);
@@ -195,6 +202,33 @@ export function validateSong(input: unknown): Validation {
     }
   }
 
+  function stack(at: string, patch: Record<string, any>) {
+    if (!Array.isArray(patch.zones) || !patch.zones.length) return error(`${at}.zones`, 'A stack needs at least one zone');
+    const zoneIds = new Set<string>();
+    patch.zones.forEach((zone: any, i: number) => {
+      const z = `${at}.zones[${i}]`;
+      if (!isObject(zone)) return error(z, 'Must be an object');
+      if (!isId(zone.id)) error(`${z}.id`, 'Zone ids must be non-empty, without "." or ">"');
+      else if (zoneIds.has(zone.id)) error(`${z}.id`, `Duplicate zone "${zone.id}"`);
+      else zoneIds.add(zone.id);
+      const target = typeof zone.patch === 'string' ? patches[zone.patch] : undefined;
+      if (!isObject(target)) error(`${z}.patch`, `No patch called ${JSON.stringify(zone.patch)}`);
+      else if (target.type === 'stack') error(`${z}.patch`, 'A stack can’t play another stack');
+      range(`${z}.keys`, zone.keys);
+      range(`${z}.velocity`, zone.velocity);
+      optionalNumber(`${z}.transpose`, zone.transpose, -48, 48);
+      optionalNumber(`${z}.gain`, zone.gain, 0);
+      optionalNumber(`${z}.pan`, zone.pan, -1, 1);
+    });
+  }
+
+  function range(path: string, r: unknown) {
+    if (r === undefined) return;
+    if (!Array.isArray(r) || !isNumber(r[0]) || !isNumber(r[1]) || r[0] < 0 || r[1] > 127 || r[0] > r[1]) {
+      error(path, 'Must be [low, high], 0 to 127, low ≤ high');
+    }
+  }
+
   function unison(path: string, u: any) {
     if (u === undefined) return;
     number(`${path}.voices`, u?.voices, 1, 16);
@@ -213,8 +247,8 @@ export function validateSong(input: unknown): Validation {
   // Tracks and nodes share one namespace
   const ids = new Set<string>();
   const claim = (path: string, id: unknown) => {
-    if (typeof id !== 'string' || id === '' || /[.>]/.test(id)) return error(path, 'Ids must be non-empty, without "." or ">"');
-    if (id === 'master') return error(path, '"master" is reserved');
+    if (!isId(id)) return error(path, 'Ids must be non-empty, without "." or ">"');
+    if (id === 'master' || id === 'macro') return error(path, `"${id}" is reserved`);
     if (ids.has(id)) return error(path, `Duplicate id "${id}"`);
     ids.add(id);
   };
@@ -327,7 +361,37 @@ export function validateSong(input: unknown): Validation {
     if (isObject(track) && !outgoing.has(track.id)) warn(`tracks[${t}]`, `Track "${track.id}" isn't connected to anything`);
   });
 
-  // Automation targets name a track, node, edge or master
+  // Macros: each value is set by one macro at most, and a macro can't set another
+  const macroIds = new Set<string>();
+  const targeted = new Map<string, string>();
+  if (song.macros !== undefined) {
+    if (!Array.isArray(song.macros)) error('macros', 'Must be a list');
+    else
+      song.macros.forEach((macro: any, m: number) => {
+        const at = `macros[${m}]`;
+        if (!isObject(macro)) return error(at, 'Must be an object');
+        if (!isId(macro.id)) error(`${at}.id`, 'Macro ids must be non-empty, without "." or ">"');
+        else if (macroIds.has(macro.id)) error(`${at}.id`, `Duplicate macro "${macro.id}"`);
+        else macroIds.add(macro.id);
+        if (macro.name !== undefined && typeof macro.name !== 'string') error(`${at}.name`, 'Must be a string');
+        number(`${at}.value`, macro.value, 0, 1);
+        if (!Array.isArray(macro.to)) return error(`${at}.to`, 'Must be a list of [path, min, max, curve?]');
+        macro.to.forEach((target: unknown, i: number) => {
+          const t = `${at}.to[${i}]`;
+          if (!Array.isArray(target) || typeof target[0] !== 'string' || !isNumber(target[1]) || !isNumber(target[2])) {
+            return error(t, 'Must be [path, min, max, curve?]');
+          }
+          const [path, min, max, curve] = target;
+          if (curve !== undefined && curve !== 'lin' && curve !== 'exp') error(t, 'Curve must be lin or exp');
+          if (curve === 'exp' && (min <= 0 || max <= 0)) error(t, 'An exp range must be above 0 at both ends');
+          if (path.startsWith('macro.')) error(t, 'A macro can’t set another macro');
+          else if (targeted.has(path)) error(t, `"${path}" is already set by macro "${targeted.get(path)}"`);
+          else targeted.set(path, macro.id);
+        });
+      });
+  }
+
+  // Automation targets name a track, node, edge, master or macro
   if (song.automation !== undefined) {
     if (!isObject(song.automation)) error('automation', 'Must be an object');
     else
@@ -339,13 +403,22 @@ export function validateSong(input: unknown): Validation {
           if (!edges.some((e: any) => Array.isArray(e) && e[0] === edge[1] && e[1] === edge[2])) error(at, 'No such edge');
         } else {
           const id = target.split('.')[0];
-          if (id !== 'master' && !ids.has(id)) error(at, `Unknown target "${id}"`);
+          if (id === 'macro') {
+            if (!macroIds.has(target.slice('macro.'.length))) error(at, 'No such macro');
+          } else if (id !== 'master' && !ids.has(id)) error(at, `Unknown target "${id}"`);
+          if (targeted.has(target)) warn(at, `Macro "${targeted.get(target)}" sets this value, so the lane is ignored`);
         }
         if (Array.isArray(points))
           points.forEach((p: any, i: number) => {
             if (p?.[2] !== undefined && !['lin', 'exp', 'step'].includes(p[2])) error(`${at}[${i}]`, 'Curve must be lin, exp or step');
           });
       }
+  }
+
+  // Macro targets that name no value (a deleted track, an oscillator turned off) do nothing
+  if (!errors.length && targeted.size) {
+    const paths = livePaths(song as Song);
+    for (const [path, id] of targeted) if (!paths.has(path)) warn(`macros`, `Macro "${id}" sets "${path}", which isn’t in the song`);
   }
 
   return { errors, warnings };

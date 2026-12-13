@@ -135,6 +135,80 @@ describe('validateSong', () => {
     expect(messages).toContain('Duplicate id "lead"');
   });
 
+  it('checks stacks: zones, their patches and ranges', () => {
+    const good = smallSong();
+    good.patches.both = { type: 'stack', zones: [{ id: 'low', patch: 'lead', keys: [0, 59], transpose: -12 }, { id: 'high', patch: 'lead', keys: [60, 127], velocity: [64, 127] }] };
+    good.tracks[0].patch = 'both';
+    expect(validateSong(good).errors).toEqual([]);
+
+    const bad = smallSong();
+    bad.patches.both = {
+      type: 'stack',
+      zones: [
+        { id: 'a', patch: 'lead', keys: [70, 60] },
+        { id: 'a', patch: 'ghost' },
+        { id: 'b.c', patch: 'empty' },
+        { id: 'd', patch: 'lead', velocity: [0, 200], pan: 2 },
+      ],
+    };
+    bad.patches.empty = { type: 'stack', zones: [] };
+    expect(validateSong(bad).errors.map(e => e.path).sort()).toEqual([
+      'patches.both.zones[0].keys',
+      'patches.both.zones[1].id',
+      'patches.both.zones[1].patch',
+      'patches.both.zones[2].id',
+      'patches.both.zones[2].patch',
+      'patches.both.zones[3].pan',
+      'patches.both.zones[3].velocity',
+      'patches.empty.zones',
+    ]);
+  });
+
+  it('checks macros: ids, ranges, and one macro per value', () => {
+    const good = smallSong({
+      macros: [
+        { id: 'bright', name: 'Brightness', value: 0.5, to: [['lead.filter.resonance', 0.7, 4], ['reverb.mix', 1, 0.2], ['lead.lfo1.rate', 2, 8, 'exp']] },
+        { id: 'wet', value: 0, to: [['lead>reverb', 0, 1]] },
+      ],
+      automation: { 'macro.bright': [[0, 0], [384, 1]] },
+    });
+    expect(validateSong(good).errors).toEqual([]);
+    expect(validateSong(good).warnings).toEqual([]);
+
+    const bad = smallSong({
+      macros: [
+        { id: 'a', value: 2, to: [['lead.filter.resonance', 0, 1, 'exp'], ['macro.b', 0, 1], ['lead.gain', 0, 1, 'log' as 'exp']] },
+        { id: 'a', value: 0, to: [['lead.filter.resonance', 0.5, 1]] },
+      ],
+      automation: { 'macro.nothing': [[0, 0]] },
+    });
+    const messages = validateSong(bad).errors.map(e => `${e.path}: ${e.message}`);
+    expect(messages).toEqual([
+      'macros[0].value: Must be between 0 and 1',
+      'macros[0].to[0]: An exp range must be above 0 at both ends',
+      'macros[0].to[1]: A macro can’t set another macro',
+      'macros[0].to[2]: Curve must be lin or exp',
+      'macros[1].id: Duplicate macro "a"',
+      'macros[1].to[0]: "lead.filter.resonance" is already set by macro "a"',
+      'automation["macro.nothing"]: No such macro',
+    ]);
+  });
+
+  it('warns about macro targets the song doesn’t have, and lanes a macro overrides', () => {
+    const song = smallSong({ macros: [{ id: 'm', value: 0, to: [['lead.osc3.level', 0, 1], ['lead.filter.cutoff', 200, 2000, 'exp']] }] });
+    expect(validateSong(song).errors).toEqual([]);
+    expect(validateSong(song).warnings.map(w => w.message)).toEqual([
+      'Macro "m" sets this value, so the lane is ignored',
+      'Macro "m" sets "lead.osc3.level", which isn’t in the song',
+    ]);
+  });
+
+  it('reserves "macro" as an id', () => {
+    const song = smallSong();
+    song.nodes.macro = { type: 'bus' };
+    expect(validateSong(song).errors.map(e => e.message)).toContain('"macro" is reserved');
+  });
+
   it('warns about unconnected tracks', () => {
     const song = smallSong({ edges: [] });
     expect(validateSong(song).warnings[0].message).toMatch(/isn't connected/);

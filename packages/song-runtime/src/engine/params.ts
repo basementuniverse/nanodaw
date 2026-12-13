@@ -10,6 +10,8 @@ export interface ParamEntry {
   kind?: 'duration' | 'rate';
   /** A tempo-synced value, kept in step with the tempo map by the scheduler */
   synced?: { value: Duration | Rate; kind: 'duration' | 'rate' };
+  /** The id of the macro that sets this value: then its own value and automation are ignored */
+  driven?: string;
 }
 
 /**

@@ -13,6 +13,7 @@
   --accent: #e8a33d;
   --teal: #57b6a9;
   --red: #d9776b;
+  --macro: #a98be0;
   --lcd: #0d1210;
   --lcd-text: #9fd8b4;
   --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
@@ -1076,7 +1077,21 @@ button {
   color: var(--text2);
 }
 
-/* ---- automated and MIDI-mapped controls ------------------------------------------------- */
+/* ---- automated, MIDI-mapped and macro-driven controls -------------------------------------- */
+
+.control.driven .knob-arc,
+.control.driven .fader-fill {
+  stroke: var(--macro);
+  background: rgba(169, 139, 224, 0.6);
+}
+
+.control.driven .knob-cap {
+  stroke: var(--macro);
+}
+
+.control.driven {
+  cursor: not-allowed;
+}
 
 .control.automated .knob-arc,
 .control.automated .fader-fill {
@@ -1870,4 +1885,311 @@ button {
 .menu.right {
   left: auto;
   right: 0;
+}
+
+/* ---- macros: the strip under the dock's tabs, and the routing inspector --------------- */
+
+.macro-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2);
+  overflow-x: auto;
+}
+
+.macro-strip > .patch-label {
+  margin-right: 6px;
+  color: var(--macro);
+}
+
+.macro-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+}
+
+.macro-item .knob-cell {
+  flex-direction: row;
+  width: auto;
+  gap: 4px;
+}
+
+.macro-item .knob-label {
+  display: none;
+}
+
+.macro-item .knob-cell .knob {
+  width: 26px;
+  height: 26px;
+}
+
+.macro-item .knob-value {
+  order: 2;
+  min-width: 30px;
+}
+
+.macro-label {
+  max-width: 110px;
+  padding: 0 2px;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-label:hover {
+  color: var(--macro);
+  text-decoration: underline;
+}
+
+.inspector .macro-name {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.macro-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.macro-target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.macro-target .knob-grid {
+  display: flex;
+  gap: 8px;
+}
+
+.target-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.target-name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-target.missing .target-name {
+  color: var(--red);
+}
+
+.macro-target.missing {
+  flex-direction: row;
+  align-items: center;
+}
+
+.macro-target .remove,
+.zone-row .remove {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  color: var(--text2);
+  font-size: 11px;
+}
+
+.macro-target .remove:hover,
+.zone-row .remove:not(:disabled):hover {
+  color: var(--red);
+}
+
+.zone-row .remove:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.macro-target .seg.on {
+  background: #2b2440;
+  color: var(--macro);
+}
+
+/* ---- the stack rack, on top of the Patch tab for a stack track -------------------------- */
+
+.stack-rack {
+  flex: 0 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: linear-gradient(var(--panel2), var(--panel));
+}
+
+.zone-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zone-hint {
+  color: var(--text3);
+  font-size: 11px;
+}
+
+.zone-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.zone-row {
+  display: grid;
+  grid-template-columns: 220px minmax(240px, 1fr) 258px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+
+.zone-row:not(.ruler-row):hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.zone-row.selected {
+  border-color: var(--line2);
+  background: var(--panel3);
+}
+
+.zone-row.muted .zone-lane,
+.zone-row.muted .zone-knobs {
+  opacity: 0.45;
+}
+
+.ruler-row {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.zone-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zone-name .patch-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.zone-mute.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.zone-ruler {
+  position: relative;
+  height: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.zone-octave {
+  position: absolute;
+  bottom: 1px;
+  padding-left: 2px;
+  border-left: 1px solid var(--line2);
+  color: var(--text3);
+  font: 9px var(--mono);
+}
+
+.zone-lane {
+  position: relative;
+  height: 24px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(90deg, var(--bg) 0, var(--bg) calc(100% / 128 * 12 - 1px), var(--line) calc(100% / 128 * 12 - 1px), var(--line) calc(100% / 128 * 12));
+}
+
+.zone-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  min-width: 6px;
+  overflow: hidden;
+  border: 1px solid var(--teal);
+  border-radius: 3px;
+  background: rgba(87, 182, 169, 0.22);
+  cursor: grab;
+  touch-action: none;
+}
+
+.zone-bar::before,
+.zone-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.zone-bar::before {
+  left: 0;
+}
+
+.zone-bar::after {
+  right: 0;
+}
+
+.zone-row.selected .zone-bar {
+  background: rgba(87, 182, 169, 0.4);
+}
+
+.zone-range {
+  display: block;
+  padding: 3px 8px;
+  overflow: hidden;
+  color: var(--text);
+  font: 10px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.zone-knobs {
+  display: flex;
+  gap: 2px;
+}
+
+.zone-knobs .knob-cell {
+  width: 50px;
+}
+
+.zone-knobs .knob-cell .knob {
+  width: 24px;
+  height: 24px;
+}
+
+.zone-editing {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 2px 0;
+  color: var(--text2);
+}
+
+.zone-editing strong {
+  color: var(--text);
+}
+
+.patch-panels {
+  display: contents;
 }

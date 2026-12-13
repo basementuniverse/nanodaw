@@ -31,6 +31,17 @@ describe('exportForGame', () => {
     expect(parseSong(JSON.parse(text))).toEqual(out);
   });
 
+  it('keeps the patches a stack plays', () => {
+    const stacked = {
+      ...song,
+      patches: { ...song.patches, pad: STARTER_PATCHES.pad, both: { type: 'stack', zones: [{ id: 'lead', patch: 'lead' }, { id: 'pad', patch: 'pad' }] } },
+      tracks: [{ ...song.tracks[0], patch: 'both' }],
+    };
+    const { song: out, removed } = exportForGame(stacked);
+    expect(Object.keys(out.patches).sort()).toEqual(['both', 'lead', 'pad']);
+    expect(removed).toEqual(['editor state', 'patch ‘spare’']);
+  });
+
   it('refuses a broken song, before anything is written', () => {
     expect(() => exportForGame({ ...song, tracks: [{ ...song.tracks[0], patch: 'missing' }] })).toThrow(SongError);
   });

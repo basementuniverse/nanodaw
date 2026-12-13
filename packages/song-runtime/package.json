@@ -1,6 +1,6 @@
 {
   "name": "@basementuniverse/song-runtime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Plays song files (synth patches, effects, automation) with Web Audio. No dependencies.",
   "author": "Gordon Larrigan",
   "license": "MIT",

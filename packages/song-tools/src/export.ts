@@ -1,6 +1,6 @@
 // Songs as a game ships them: the DAW's own state taken out, written compactly.
 
-import { parseSong, type Song } from '@basementuniverse/song-runtime';
+import { parseSong, usedPatches, type Song } from '@basementuniverse/song-runtime';
 
 export interface GameExport {
   song: Song;
@@ -13,7 +13,7 @@ export interface GameExport {
 /**
  * The song as a game plays it. It's checked first (a broken song throws a
  * SongError, listing every problem), then the editor's state (`ui`) and any
- * patch no track plays are taken out. Everything the runtime plays is kept,
+ * patch nothing plays (no track, and no stack a track plays) are taken out. Everything the runtime plays is kept,
  * muted tracks included: a game can bring one in with `setMute`.
  */
 export function exportForGame(input: Song | unknown): GameExport {
@@ -21,7 +21,7 @@ export function exportForGame(input: Song | unknown): GameExport {
   const removed: string[] = [];
   const { ui, ...rest } = song;
   if (ui !== undefined) removed.push('editor state');
-  const used = new Set(song.tracks.map(t => t.patch));
+  const used = usedPatches(song);
   const patches: Song['patches'] = {};
   for (const [name, patch] of Object.entries(song.patches)) {
     if (used.has(name)) patches[name] = patch;

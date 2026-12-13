@@ -3,14 +3,16 @@ import { setMasterGain, updateTrack } from '../state/edits';
 import { addEdge, edgeProblem, removeEdge, removeFx, setEdgeGain, setFxValue, updateFx } from '../state/fx-edits';
 import type { Store } from '../state/store';
 import { percent, seconds } from '../view/format';
-import { FX_RANGES, nameOf, type Range } from '../view/params';
+import { addTarget, macroIdOf, macroName, macroPath, removeMacro, removeTarget, renameMacro, setMacroValue, setTarget, targetNode } from '../state/macro-edits';
+import { FX_RANGES, MACRO, nameOf, paramInfo, songParams, type Range } from '../view/params';
 import { choiceCell, faderCell, knobCell, selectCell, type Cell } from './cells';
 import { curveScale, faderGain, formatDb, formatPan, linear } from './controls';
 import { el } from './dom';
 
 // The routing view's side panel: the selected node's settings. An effect's
-// knobs, a track's level and sends, master's level. Every value that can
-// move while the song plays can be automated and MIDI-learned (right-click).
+// knobs, a track's level and sends, master's level, a macro's targets and
+// their ranges. Every value that can move while the song plays can be
+// automated, MIDI-learned and given to a macro (right-click).
 
 const SYNC_VALUES: NoteValue[] = ['4/1', '2/1', '1/1', '1/2', '1/2.', '1/4', '1/4.', '1/4t', '1/8', '1/8.', '1/8t', '1/16', '1/16.', '1/16t', '1/32'];
 
@@ -309,8 +311,115 @@ export function createInspector(store: Store) {
     ];
   }
 
+  function macroBody(id: string): HTMLElement[] {
+    const song = store.song;
+    const macro = song.macros!.find(m => m.id === id)!;
+    const path = macroPath(id);
+    const value = knobCell(store, {
+      label: 'Value',
+      range: MACRO,
+      read: s => s.macros?.find(m => m.id === id)?.value ?? 0,
+      write: (s, v) => setMacroValue(s, id, Math.round(v * 1000) / 1000),
+      undo: 'Macro',
+      param: path,
+    });
+    cells.push(value);
+
+    const name = el('input', { class: 'patch-name macro-name', attrs: { value: macroName(macro), spellcheck: 'false', 'aria-label': 'Macro name' } }) as HTMLInputElement;
+    name.addEventListener('change', () => edit('Rename macro', s => renameMacro(s, id, name.value)));
+    name.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        if (e.key === 'Escape') name.value = macroName(macro);
+        name.blur();
+      }
+    });
+
+    // Its targets, grouped by the node they belong to
+    const groups = new Map<string, HTMLElement[]>();
+    for (const target of macro.to) {
+      const [at, , , curve] = target;
+      const info = paramInfo(song, at);
+      const node = targetNode(at);
+      const remove = el('button', { class: 'remove', text: '×', title: 'Stop this macro setting it', on: { click: () => edit('Remove macro target', s => removeTarget(s, at)) } });
+      let row: HTMLElement;
+      if (!info) {
+        row = el('div', { class: 'macro-target missing' }, el('span', { class: 'target-name', text: at, title: 'This value isn’t in the song any more' }), remove);
+      } else {
+        const range: Range = { scale: info.scale, default: info.default, format: info.format, step: info.step, bipolar: info.bipolar };
+        const end = (label: string, index: 1 | 2) =>
+          knobCell(store, {
+            label,
+            range,
+            read: s => s.macros?.flatMap(m => m.to).find(t => t[0] === at)?.[index] ?? NaN,
+            write: (s, v) => setTarget(s, at, index === 1 ? { min: v } : { max: v }),
+            undo: 'Macro range',
+            title: index === 1 ? 'Its value with the macro at 0' : 'Its value with the macro at 1',
+          });
+        const min = end('At 0', 1);
+        const max = end('At 1', 2);
+        cells.push(min, max);
+        const canExp = target[1] > 0 && target[2] > 0;
+        const curveButton = el('button', {
+          class: `seg${curve === 'exp' ? ' on' : ''}`,
+          text: 'Exp',
+          title: canExp ? 'Move in even ratios (for frequencies and rates) rather than even steps' : 'Both ends must be above 0',
+          attrs: canExp ? {} : { disabled: true },
+          on: { click: () => edit('Macro curve', s => setTarget(s, at, { curve: curve === 'exp' ? 'lin' : 'exp' })) },
+        });
+        row = el(
+          'div',
+          { class: 'macro-target' },
+          el('div', { class: 'target-head' }, el('span', { class: 'target-name', text: info.label }), curveButton, remove),
+          el('div', { class: 'knob-grid' }, min.element, max.element),
+        );
+      }
+      groups.set(node, [...(groups.get(node) ?? []), row]);
+    }
+
+    // + Target: any value but a macro's, an automated one, or one already here
+    const add = el('select', { class: 'add-send', title: 'Let this macro set another value' }) as HTMLSelectElement;
+    add.append(el('option', { text: '+ Set a value…', attrs: { value: '' } }));
+    const byGroup = new Map<string, HTMLOptionElement[]>();
+    for (const p of songParams(song)) {
+      if (macroIdOf(p.path) !== null || song.automation?.[p.path]?.length || macro.to.some(t => t[0] === p.path)) continue;
+      const option = el('option', { text: p.label, attrs: { value: p.path } });
+      byGroup.set(p.group, [...(byGroup.get(p.group) ?? []), option]);
+    }
+    for (const [group, options] of byGroup) add.append(el('optgroup', { attrs: { label: group } }, ...options));
+    add.addEventListener('change', () => {
+      const at = add.value;
+      add.blur();
+      const info = at ? paramInfo(store.song, at) : null;
+      if (!info) return;
+      const v = info.read(store.song);
+      const start = Number.isFinite(v) ? v : info.default;
+      edit('Add macro target', s => addTarget(s, id, at, start, start));
+    });
+
+    return [
+      el(
+        'header',
+        {},
+        el('span', { class: 'kind', text: 'Macro' }),
+        name,
+        el('button', { class: 'tool text danger', text: 'Remove', title: 'Remove this macro; the values it set go back to their own settings (Delete)', on: { click: () => removeNode(path) } }),
+      ),
+      el('div', { class: 'inspector-row' }, value.element),
+      el('div', {
+        class: 'inspector-sources',
+        text: macro.to.length
+          ? 'It sets each value between its two ends: “At 0” with the macro at 0, “At 1” at 1. The values’ own knobs follow it.'
+          : 'It sets nothing yet. Drag from its output to a node’s top input, pick a value below, or right-click any knob and choose a macro.',
+      }),
+      ...[...groups].map(([node, rows]) => el('div', { class: 'sends macro-targets' }, el('h4', { text: nameOf(song, node) }), ...rows)),
+      add,
+    ];
+  }
+
   function removeNode(id: string) {
-    edit(`Remove ${id}`, s => removeFx(s, id));
+    const macro = macroIdOf(id);
+    if (macro !== null) edit('Remove macro', s => removeMacro(s, macro));
+    else edit(`Remove ${id}`, s => removeFx(s, id));
   }
 
   /** What decides which controls exist; values just update */
@@ -319,8 +428,10 @@ export function createInspector(store: Store) {
     if (!id) return '';
     const node = song.nodes[id];
     const track = song.tracks.find(t => t.id === id);
+    const macro = song.macros?.find(m => macroPath(m.id) === id);
     return JSON.stringify([
       id,
+      macro && [macroName(macro), macro.to.map(([p, a, b, c]) => [p, c, a > 0 && b > 0, !!paramInfo(song, p)]), songParams(song).length, Object.keys(song.automation ?? {})],
       node && [fxShape(node), fxValues(node).map(([n, v]) => [n, typeof v])],
       track && [track.name, track.patch],
       song.edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => `${a}>${b}`),
@@ -331,7 +442,8 @@ export function createInspector(store: Store) {
   function render() {
     const id = store.view.node;
     const song = store.song;
-    const exists = id && (id === 'master' || song.nodes[id] || song.tracks.some(t => t.id === id));
+    const macro = id ? macroIdOf(id) : null;
+    const exists = id && (id === 'master' || song.nodes[id] || song.tracks.some(t => t.id === id) || (macro !== null && song.macros?.some(m => m.id === macro)));
     const next = exists ? shapeKey(id) : 'none';
     if (next !== key) {
       key = next;
@@ -339,10 +451,10 @@ export function createInspector(store: Store) {
       const scroll = element.scrollTop;
       if (!exists) {
         element.replaceChildren(
-          el('div', { class: 'inspector-empty' }, el('h3', { text: 'Routing' }), el('p', { text: 'Click a node to see its settings.' }), el('p', { text: 'Add effects with + Effect. Drag from an output (right) to an input (left) to connect; Ctrl+click a connection to remove it.' }), el('p', { text: 'Right-click any knob to automate it or to MIDI-learn it.' })),
+          el('div', { class: 'inspector-empty' }, el('h3', { text: 'Routing' }), el('p', { text: 'Click a node to see its settings.' }), el('p', { text: 'Add effects with + Effect. Drag from an output (right) to an input (left) to connect; Ctrl+click a connection to remove it.' }), el('p', { text: '+ Macro adds a knob that sets several values at once, each over its own range.' }), el('p', { text: 'Right-click any knob to automate it, MIDI-learn it or give it to a macro.' })),
         );
       } else {
-        element.replaceChildren(...(id === 'master' ? masterBody() : song.nodes[id!] ? fxBody(id!) : trackBody(id!)));
+        element.replaceChildren(...(id === 'master' ? masterBody() : macro !== null ? macroBody(macro) : song.nodes[id!] ? fxBody(id!) : trackBody(id!)));
       }
       element.scrollTop = scroll;
     }

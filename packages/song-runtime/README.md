@@ -105,6 +105,13 @@ player.cancelJump();
 - `player.markers` lists the markers, `player.markerTick(name)` finds
   one, and `nextBoundary(tick, 'bar' | 'beat', ppq, meter)` gives the next
   bar line or beat.
+- `player.setMacro(id, value, { fade })` turns one of the song's macro
+  knobs (0 to 1) over `fade` seconds (0.05 by default); it returns false
+  if there's no such macro. A macro sets any number of values, each
+  over its own range (filter cutoffs, effect mixes, track and layer
+  levels), so the song decides what a knob such as `tension` does and
+  the game only says how much. `player.macros` lists them (id and name),
+  and `player.macro(id)` is a macro's value as the song sets it.
 - `player.onSchedule = (from, to, timeOf) => { ... }` is called as each
   stretch of the song is scheduled, a little ahead, with the context time
   of any tick in it. Use it for things that must stay in time with the
@@ -130,8 +137,12 @@ code as live playback.
 - `player.update(song)` applies an edited song while it plays.
 - `player.noteOn(trackId, key, velocity)` and `noteOff(trackId, key)` play
   a track's instrument live.
-- All of the format's types (`Song`, `Track`, `Patch`, `FxNode` and so on)
-  and `SONG_VERSION`.
+- All of the format's types (`Song`, `Track`, `Patch`, `StackPatch`,
+  `Macro`, `FxNode` and so on) and `SONG_VERSION`.
+- `livePaths(song)` and `liveValues(song)`: every value that can move while
+  the song plays, by its path (`v1.filter.cutoff`, `reverb.mix`,
+  `macro.tension`). `usedPatches(song)` names the patches the song's
+  tracks and stacks play.
 - Tempo and time helpers: `TempoMap`, `barBeatAt`, `barToTick`,
   `songEnd`, `noteValueToBeats`.
 

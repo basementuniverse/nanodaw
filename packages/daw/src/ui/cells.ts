@@ -1,4 +1,5 @@
 import type { Song } from '@basementuniverse/song-runtime';
+import { drivenValue } from '../state/macro-edits';
 import type { Store } from '../state/store';
 import { tidy } from '../view/format';
 import type { Range } from '../view/params';
@@ -37,7 +38,9 @@ function valueControl(store: Store, o: ValueOptions, make: (options: Constructor
   const round = (v: number) => (o.range.step ? Math.round(v / o.range.step) * o.range.step : tidy(v));
   let pending: number | null = null;
   const key = `cell:${o.param ?? o.undo}`;
-  const initial = o.read(store.song);
+  // A value a macro sets shows where the macro puts it
+  const current = (song: Song) => (o.param ? drivenValue(song, o.param) : null) ?? o.read(song);
+  const initial = current(store.song);
   const control = make({
     value: Number.isFinite(initial) ? initial : o.range.default,
     default: o.range.default,
@@ -67,7 +70,7 @@ function valueControl(store: Store, o: ValueOptions, make: (options: Constructor
     control,
     element: control.element,
     update(song) {
-      const v = o.read(song);
+      const v = current(song);
       if (Number.isFinite(v)) control.set(v);
       if (!control.element.classList.contains('active') && pending === null) show(v);
     },

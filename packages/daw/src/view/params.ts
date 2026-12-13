@@ -1,5 +1,6 @@
-import { fmAlgorithm, fxValues, type FmPatch, type FxNode, type LfoTarget, type Patch, type Song } from '@basementuniverse/song-runtime';
-import { setMasterGain, setPatchValue, updateTrack, type Path } from '../state/edits';
+import { fmAlgorithm, fxValues, type AnyPatch, type FmPatch, type FxNode, type LfoTarget, type Patch, type Song } from '@basementuniverse/song-runtime';
+import { setMasterGain, setPatchValue, setZone, updateTrack, type Path } from '../state/edits';
+import { macroName, macroPath, setMacroValue } from '../state/macro-edits';
 import { setEdgeGain, setFxValue } from '../state/fx-edits';
 import { bipolarScale, curveScale, faderGain, formatDb, formatPan, linear, logScale, type Scale } from '../ui/controls';
 import { cents, decibels, hertz, level, millis, octaves, percent, quality, seconds, signed } from './format';
@@ -233,21 +234,52 @@ export function songParams(song: Song): ParamInfo[] {
     });
     const patch = song.patches[track.patch];
     if (!patch) continue;
-    for (const p of patchParams(patch)) {
+    if (patch.type !== 'stack') {
+      synthParams(params, patch, `${id}.`, group, '', s => {
+        const name = trackOf(s)?.patch;
+        return name ? { name, patch: s.patches[name] } : null;
+      });
+      continue;
+    }
+    // A stack: each zone's level and pan, then its synth's values
+    for (const zone of patch.zones) {
+      const synth = song.patches[zone.patch];
+      if (!synth || synth.type === 'stack') continue;
+      const zoneId = zone.id;
+      const at = `${id}.${zoneId}`;
+      const zoneOf = (s: Song) => {
+        const stack = trackOf(s) && s.patches[trackOf(s)!.patch];
+        const z = stack?.type === 'stack' ? stack.zones.find(z => z.id === zoneId) : undefined;
+        return z && stack ? { zone: z, stack: trackOf(s)!.patch } : null;
+      };
       params.push({
-        ...p.range,
-        path: `${id}.${p.name}`,
+        ...GAIN,
+        path: `${at}.gain`,
         group,
-        label: p.label,
-        read: s => {
-          const t = trackOf(s);
-          const current = t && s.patches[t.patch];
-          return numeric(current && patchParams(current).find(q => q.name === p.name)?.value);
-        },
+        label: `${zoneId} level`,
+        read: s => zoneOf(s)?.zone.gain ?? 1,
         write: (s, v) => {
-          const t = trackOf(s);
-          return t ? setPatchValue(s, t.patch, p.at, v) : s;
+          const z = zoneOf(s);
+          return z ? setZone(s, z.stack, zoneId, { gain: v }) : s;
         },
+      });
+      params.push({
+        scale: linear(-1, 1),
+        default: 0,
+        format: formatPan,
+        bipolar: true,
+        path: `${at}.pan`,
+        group,
+        label: `${zoneId} pan`,
+        read: s => zoneOf(s)?.zone.pan ?? 0,
+        write: (s, v) => {
+          const z = zoneOf(s);
+          return z ? setZone(s, z.stack, zoneId, { pan: v }) : s;
+        },
+      });
+      synthParams(params, synth, `${at}.`, group, `${zoneId} · `, s => {
+        const name = zoneOf(s)?.zone.patch;
+        return name ? { name, patch: s.patches[name] } : null;
       });
     }
   }
@@ -286,7 +318,52 @@ export function songParams(song: Song): ParamInfo[] {
     read: s => s.master?.gain ?? 1,
     write: (s, v) => setMasterGain(s, v),
   });
+  for (const macro of song.macros ?? []) {
+    const id = macro.id;
+    params.push({
+      ...MACRO,
+      path: macroPath(id),
+      group: 'Macros',
+      label: macroName(macro),
+      read: s => s.macros?.find(m => m.id === id)?.value ?? NaN,
+      write: (s, v) => setMacroValue(s, id, v),
+    });
+  }
   return params;
+}
+
+/** A macro's own value: 0 to 1 */
+export const MACRO: Range = { scale: linear(0, 1), default: 0.5, format: percent };
+
+/**
+ * A synth patch's values, with paths under `prefix` ("lead." or
+ * "lead.pad."). `source` finds the patch in a song, by name, so reads and
+ * writes follow whatever patch the track (or zone) plays then.
+ */
+function synthParams(
+  params: ParamInfo[],
+  patch: Patch,
+  prefix: string,
+  group: string,
+  labelPrefix: string,
+  source: (song: Song) => { name: string; patch: AnyPatch | undefined } | null,
+) {
+  for (const p of patchParams(patch)) {
+    params.push({
+      ...p.range,
+      path: `${prefix}${p.name}`,
+      group,
+      label: `${labelPrefix}${p.label}`,
+      read: s => {
+        const current = source(s)?.patch;
+        return numeric(current && current.type !== 'stack' ? patchParams(current).find(q => q.name === p.name)?.value : undefined);
+      },
+      write: (s, v) => {
+        const found = source(s);
+        return found ? setPatchValue(s, found.name, p.at, v) : s;
+      },
+    });
+  }
 }
 
 /** One param by path, or null if the song has no such value */

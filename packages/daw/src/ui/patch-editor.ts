@@ -11,26 +11,33 @@ import {
   type OpWave,
   type Osc,
   type OscName,
+  type AnyPatch,
   type Patch,
   type Song,
+  type StackPatch,
   type SubtractivePatch,
   type TableOsc,
   type Wave,
   type WavetablePatch,
+  type Zone,
 } from '@basementuniverse/song-runtime';
 import { STARTER_PATCHES } from '@basementuniverse/song-tools/starter-patches';
 import {
   addPatch,
   BASIC_PATCHES,
-  deletePatch,
   freePatchName,
   getIn,
+  makeStack,
   patchUsers,
+  removeUnusedPatches,
   renamePatch,
   setPatchValue,
+  stacksUsing,
+  unusedPatches,
   updateTrack,
   type Path,
 } from '../state/edits';
+import { drivenValue } from '../state/macro-edits';
 import type { Store } from '../state/store';
 import { bipolarScale, curveScale, Knob, linear, logScale, type Scale } from './controls';
 import { showError } from './dialogs';
@@ -40,6 +47,7 @@ import { dropdown, type MenuEntry } from './menu';
 import { cents, hertz, level, octaves, percent, seconds, signed, tidy } from '../view/format';
 import { CARRIER_LEVEL, isCarrier, lfoAmountRange, MOD_INDEX, patchParamName, RATIO } from '../view/params';
 import { bindParam } from './param-menu';
+import { createStackRack, rackShape, type StackRack, type StackRackOptions } from './stack-editor';
 import { createTableEditor } from './wavetable-editor';
 
 // The selected track's patch, as panels of knobs, like the front of a
@@ -54,6 +62,10 @@ import { createTableEditor } from './wavetable-editor';
 //   subtractive: three oscillators
 //   FM: the algorithm, and four operators
 //   wavetable: the table (frames of harmonics, drawn) and its oscillator
+//
+// A stack shows its rack of zones on top (see stack-editor.ts), and the
+// panels below edit the selected zone's patch. Its knobs' param paths are
+// then the zone's ("lead.pad.filter.cutoff") rather than the track's.
 
 const OSCS: OscName[] = ['osc1', 'osc2', 'osc3'];
 const OPS = ['op1', 'op2', 'op3', 'op4'] as const;
@@ -80,7 +92,7 @@ const LFO_WAVES: [LfoWave, string][] = [
 ];
 const SYNC_RATES: NoteValue[] = ['4/1', '2/1', '1/1', '1/2', '1/2.', '1/4', '1/4.', '1/4t', '1/8', '1/8.', '1/8t', '1/16', '1/16t', '1/32'];
 
-export const TYPE_NAMES: Record<Patch['type'], string> = { subtractive: 'Subtractive', fm: 'FM', wavetable: 'Wavetable' };
+export const TYPE_NAMES: Record<AnyPatch['type'], string> = { subtractive: 'Subtractive', fm: 'FM', wavetable: 'Wavetable', stack: 'Stack' };
 
 const NEW_OSC: Osc = { wave: 'saw', level: 0.5, detune: 7 };
 const NEW_OP: FmOp = { ratio: 2, level: 1, env: { attack: 0, decay: 0.5, sustain: 0.3, release: 0.4 } };
@@ -194,9 +206,15 @@ export function createPatchEditor(store: Store) {
   element.append(head, body);
 
   /** Controls that follow the song, by path */
-  let bindings: ((patch: Patch) => void)[] = [];
+  let bindings: ((patch: Patch, song: Song) => void)[] = [];
   let shape = '';
+  /** The synth patch the panels edit: the track's, or the selected zone's */
   let current = '';
+  /** Param paths of the panels' knobs start with this: "lead." or "lead.pad." */
+  let prefix = '';
+  /** The zone selected in each stack, by track */
+  const zones = new Map<string, string>();
+  let rack: { element: StackRack; options: StackRackOptions; shape: string } | null = null;
 
   const trackOf = () => store.song.tracks.find(t => t.id === store.view.selected) ?? null;
 
@@ -208,7 +226,7 @@ export function createPatchEditor(store: Store) {
   }
 
   function knob(label: string, path: Path, def: KnobDef): HTMLElement {
-    const patch = store.song.patches[current];
+    const patch = store.song.patches[current] as Patch;
     const read = (p: Patch) => (def.read ? def.read(p) : (getIn(p, path) as number | undefined)) ?? def.default;
     const readout = el('div', { class: 'knob-value' });
     const control = new Knob({
@@ -230,12 +248,12 @@ export function createPatchEditor(store: Store) {
       onCommit: () => store.seal(),
     });
     readout.textContent = def.format(read(patch));
-    // Values that can move while the song plays can be automated and MIDI-learned, per track
+    // Values that can move while the song plays can be automated and MIDI-learned, per track (or zone)
     const param = patchParamName(patch, path);
-    const track = trackOf();
-    if (param && track) bindParam(control.element, `${track.id}.${param}`);
-    bindings.push(p => {
-      const v = read(p);
+    if (param && prefix) bindParam(control.element, `${prefix}${param}`);
+    bindings.push((p, song) => {
+      // A value a macro sets shows where the macro puts it
+      const v = (param && prefix ? drivenValue(song, `${prefix}${param}`) : null) ?? read(p);
       control.set(v);
       if (!control.element.classList.contains('active')) readout.textContent = def.format(v);
     });
@@ -476,7 +494,7 @@ export function createPatchEditor(store: Store) {
 
   /** Polyphony, glide and drift */
   function voiceKnobs(): (HTMLElement | null)[] {
-    const mono = (store.song.patches[current].voices ?? 8) === 1;
+    const mono = ((store.song.patches[current] as Patch).voices ?? 8) === 1;
     return [
       knob('Voices', ['voices'], { scale: linear(1, 16), default: 8, step: 1, format: v => (v === 1 ? 'Mono' : String(v)), title: 'Polyphony; 1 is mono, with legato' }),
       mono ? knob('Glide', ['glide'], { scale: curveScale(0, 1, 2), default: 0, format: seconds, title: 'Portamento between overlapping notes' }) : null,
@@ -573,11 +591,12 @@ export function createPatchEditor(store: Store) {
   function renderHead(song: Song) {
     const track = trackOf();
     // Only when what it shows changes, so the name field isn't replaced under the cursor
-    const key = JSON.stringify(track && [track.id, track.patch, Object.entries(song.patches).map(([n, p]) => [n, p.type]), song.tracks.map(t => [t.name, t.patch])]);
+    const key = JSON.stringify(track && [track.id, track.patch, Object.entries(song.patches).map(([n, p]) => [n, p.type, p.type === 'stack' && p.zones.map(z => z.patch)]), song.tracks.map(t => [t.name, t.patch])]);
     if (key === headKey) return;
     headKey = key;
     head.replaceChildren();
     if (!track) return;
+    const own = song.patches[track.patch];
     const select = el('select', { class: 'patch-select', title: 'The patch this track plays' }) as HTMLSelectElement;
     for (const [name, patch] of Object.entries(song.patches)) {
       select.append(el('option', { text: patch.type === 'subtractive' ? name : `${name} · ${TYPE_NAMES[patch.type]}`, attrs: { value: name } }));
@@ -608,7 +627,7 @@ export function createPatchEditor(store: Store) {
       }
     });
 
-    // New: a basic patch of any type, or one of the starter patches
+    // New: a basic patch of any type, one of the starter patches, or a stack of this one
     const give = (label: string, base: string, patch: Patch) => store.edit(label, s => addPatch(s, freePatchName(s, base), structuredClone(patch), track.id));
     const newButton = el('button', { class: 'tool text', text: 'New ▾', title: 'A new patch for this track' }) as HTMLButtonElement;
     const newMenu = dropdown(
@@ -620,6 +639,23 @@ export function createPatchEditor(store: Store) {
           title: { subtractive: 'Oscillators, a filter and an amp', fm: 'Four operators, wired by an algorithm', wavetable: 'Frames of harmonics to morph between' }[type],
           run: () => give('New patch', type === 'subtractive' ? 'patch' : type, BASIC_PATCHES[type]),
         })),
+        ...(own && own.type !== 'stack'
+          ? [
+              {
+                label: 'Stack',
+                title: `Layer or split: play “${track.patch}” and other patches together, over zones of keys and velocities`,
+                run: () => {
+                  let zone: string | null = null;
+                  store.edit('New stack', s => {
+                    const result = makeStack(s, track.id, freePatchName(s, `${track.patch} stack`));
+                    zone = result.zone;
+                    return result.song;
+                  });
+                  if (zone) zones.set(track.id, zone);
+                },
+              },
+            ]
+          : []),
         { heading: 'Starter patches' },
         ...Object.entries(STARTER_PATCHES).map(([starter, patch]) => ({
           label: `${starter}${patch.type === 'subtractive' ? '' : ` · ${TYPE_NAMES[patch.type]}`}`,
@@ -630,8 +666,10 @@ export function createPatchEditor(store: Store) {
     );
 
     const users = patchUsers(song, track.patch);
-    const unused = Object.keys(song.patches).filter(p => !patchUsers(song, p).length);
-    const shared = users.length > 1;
+    const stacks = stacksUsing(song, track.patch);
+    const unused = unusedPatches(song);
+    const shared = users.length > 1 || stacks.length > 0;
+    const sharedWith = [...users.map(u => u.name), ...stacks.map(n => `the stack “${n}”`)];
     head.append(
       el('span', { class: 'patch-label', text: 'Patch' }),
       select,
@@ -640,20 +678,20 @@ export function createPatchEditor(store: Store) {
       el('button', {
         class: 'tool text',
         text: 'Duplicate',
-        title: 'A copy of this patch, for this track only',
+        title: own?.type === 'stack' ? 'A copy of this stack (its zones play the same patches), for this track only' : 'A copy of this patch, for this track only',
         on: { click: () => store.edit('Duplicate patch', s => addPatch(s, freePatchName(s, track.patch), structuredClone(s.patches[track.patch]), track.id)) },
       }),
       unused.length
         ? el('button', {
             class: 'tool text',
             text: `Remove unused (${unused.length})`,
-            title: `Delete patches no track plays: ${unused.join(', ')}`,
-            on: { click: () => store.edit('Remove unused patches', s => unused.reduce(deletePatch, s)) },
+            title: `Delete patches nothing plays: ${unused.join(', ')}`,
+            on: { click: () => store.edit('Remove unused patches', removeUnusedPatches) },
           })
         : '',
       el('span', {
         class: `patch-users${shared ? ' shared' : ''}`,
-        text: shared ? `Shared: edits change ${users.map(u => u.name).join(', ')}` : '',
+        text: shared ? `Shared: edits change ${sharedWith.join(', ')}` : '',
       }),
     );
   }
@@ -672,37 +710,83 @@ export function createPatchEditor(store: Store) {
     }
   }
 
+  /** The zone of a stack whose patch the panels edit: the one picked, else the first */
+  function zoneFor(trackId: string, stack: StackPatch): Zone {
+    const id = zones.get(trackId);
+    return stack.zones.find(z => z.id === id) ?? stack.zones[0];
+  }
+
   function render() {
+    const song = store.song;
     const track = trackOf();
-    const patch = track ? store.song.patches[track.patch] : undefined;
-    if (!track || !patch) {
+    const own = track ? song.patches[track.patch] : undefined;
+    if (!track || !own) {
       head.replaceChildren();
       headKey = '';
       body.replaceChildren(el('div', { class: 'empty', text: track ? `The patch “${track.patch}” is missing` : 'Select a track to edit its patch' }));
       shape = '';
+      rack = null;
       return;
     }
-    renderHead(store.song);
-    // The track too: controls are bound to its automation paths
-    const next = `${track.id} ${shapeOf(track.patch, patch)}`;
+    renderHead(song);
+
+    // A stack: its rack, then the selected zone's patch
+    let name = track.patch;
+    let patch: AnyPatch | undefined = own;
+    let zone: Zone | null = null;
+    if (own.type === 'stack') {
+      zone = zoneFor(track.id, own);
+      name = zone.patch;
+      patch = song.patches[name];
+      const key = `${track.id} ${track.patch} ${rackShape(song, own)}`;
+      if (rack?.shape !== key) {
+        const options: StackRackOptions = {
+          trackId: track.id,
+          stackName: track.patch,
+          selected: zone.id,
+          select: id => {
+            if (zones.get(track.id) === id && rack?.options.selected === id) return;
+            zones.set(track.id, id);
+            render();
+          },
+          onError: e => showError('Couldn’t do that', e),
+        };
+        rack = { element: createStackRack(store, options), options, shape: key };
+      }
+      rack.options.selected = zone.id;
+      rack.element.update(song);
+    } else rack = null;
+
+    const synth = patch && patch.type !== 'stack' ? patch : null;
+    // The track (and zone) too: controls are bound to their automation paths
+    const next = `${track.id} ${zone?.id ?? ''} ${rack?.shape ?? ''} ${synth ? shapeOf(name, synth) : `missing ${name}`}`;
     if (next !== shape) {
       shape = next;
-      current = track.patch;
+      current = name;
+      prefix = zone ? `${track.id}.${zone.id}.` : `${track.id}.`;
       bindings = [];
       const scroll = body.scrollLeft;
-      body.replaceChildren(...panels(patch));
+      const panes = synth ? panels(synth) : [el('div', { class: 'empty', text: `The patch “${name}” is missing` })];
+      if (rack && zone) {
+        const heading = el('div', { class: 'zone-editing' }, el('span', { class: 'patch-label', text: 'Editing' }), el('strong', { text: name }), el('span', { text: ` · zone ${zone.id}` }));
+        const others = patchUsers(song, name).filter(t => t.id !== track.id);
+        if (others.length) heading.append(el('span', { class: 'patch-users shared', text: `Shared: edits change ${others.map(t => t.name).join(', ')} too` }));
+        // Keep the rack in place (a zone's range may be mid-drag), and replace what's under it
+        if (body.firstChild !== rack.element.element) body.replaceChildren(rack.element.element);
+        while (body.lastChild !== rack.element.element) body.lastChild!.remove();
+        body.append(heading, el('div', { class: 'patch-panels' }, ...panes));
+      } else body.replaceChildren(...panes);
       body.scrollLeft = scroll;
     }
-    for (const bind of bindings) bind(patch);
+    if (synth) for (const bind of bindings) bind(synth, song);
   }
 
-  let rendered: { patch: unknown; track: unknown; names: unknown } = { patch: null, track: null, names: null };
+  let rendered: { patches: unknown; macros: unknown; track: unknown } = { patches: null, macros: null, track: null };
   store.subscribe(() => {
     if (element.hidden || !element.isConnected) return;
-    // Skip work when nothing this panel shows has changed
-    const track = trackOf();
-    const state = { patch: track && store.song.patches[track.patch], track, names: store.song.patches };
-    if (state.patch === rendered.patch && state.track === rendered.track && state.names === rendered.names) return;
+    // Skip work when nothing this panel shows has changed (macros move the knobs they set)
+    const state = { patches: store.song.patches, macros: store.song.macros, track: trackOf() };
+    if (state.patches === rendered.patches && state.macros === rendered.macros && state.track === rendered.track) return;
     rendered = state;
     render();
   });
@@ -711,7 +795,7 @@ export function createPatchEditor(store: Store) {
     element,
     /** Call when the panel is shown */
     show() {
-      rendered = { patch: null, track: null, names: null };
+      rendered = { patches: null, macros: null, track: null };
       headKey = '';
       render();
     },

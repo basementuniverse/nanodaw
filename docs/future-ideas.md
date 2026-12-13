@@ -99,10 +99,9 @@ add fields to the song can do so without breaking old songs or games.
   - per-section loops.
 - **Horizontal resequencing (M).** A song as named sections with an
   order that the game drives, rather than one timeline with markers.
-- **Parameters, not just layers (M).** Let the game set a few named
-  values (tension, danger, depth) that the song maps onto anything:
-  layer levels, filter cutoff, tempo, reverb size. A small "game
-  parameter → automation" mapping in the song.
+- ~~**Parameters, not just layers (M).**~~ Done as macros in 0.2.0
+  (`player.setMacro`): see [instrument-racks.md](instrument-racks.md).
+  Tempo isn't a macro target yet.
 - **Tempo and key changes on demand (S–M).** `player.setTempo(scale)`
   for speeding up as a timer runs down; transposition for tension.
 - **Generative variation (M).** Seeded, controlled randomness so a loop

@@ -1,9 +1,10 @@
 import { parseSong } from '../format/migrate';
 import type { Duration, Marker, Rate, Song, Tick } from '../format/types';
-import { fxShape, fxValues } from '../fx';
+import { fxShape } from '../fx';
 import { buildSong, trackNotes, type BuiltSong } from '../graph/build';
-import { controlValues } from '../synth/instrument';
 import { nextBoundary } from '../time/tempo-map';
+import { macroShape } from './macros';
+import { livePaths, liveValues } from './paths';
 import { Scheduler, songEnd } from './scheduler';
 
 export interface SongPlayerOptions {
@@ -69,12 +70,13 @@ export class SongPlayer {
 
   /**
    * Apply an edited version of the loaded song. Changes to patches (and
-   * which patch a track uses), track gain, pan, mute, notes and transpose,
-   * send levels, effect values, automation and master gain apply at once,
-   * without a gap; patch values reach notes that are already sounding.
-   * Anything else (adding or removing effects, routing, an effect's
-   * structure, tempo) rebuilds the song and carries on from the same
-   * position.
+   * which patch a track uses), stack zones' ranges and levels, track gain,
+   * pan, mute, notes and transpose, send levels, effect values, automation,
+   * macro values and ranges, and master gain apply at once, without a gap;
+   * patch values reach notes that are already sounding. Anything else
+   * (adding or removing effects, zones or macro targets, routing, an
+   * effect's structure, tempo) rebuilds the song and carries on from the
+   * same position.
    */
   public update(input: Song | string | unknown): this {
     const built = this.built;
@@ -102,7 +104,7 @@ export class SongPlayer {
     }
     const set = (path: string, raw: number | Duration | Rate) => {
       const entry = built.params.get(path);
-      if (!entry || next.automation?.[path]?.length) return;
+      if (!entry || entry.driven || next.automation?.[path]?.length) return;
       const wasSynced = entry.synced?.value;
       const value = built.params.resolve(entry, raw, tick);
       if (entry.synced?.value !== wasSynced) resync = true;
@@ -118,11 +120,7 @@ export class SongPlayer {
       const old = prev.tracks[i];
       const runtime = built.tracks[i];
       runtime.track = track;
-      const patch = next.patches[track.patch];
-      if (patch !== runtime.instrument.current) {
-        runtime.instrument.setPatch(patch, now);
-        resync = true;
-      }
+      if (runtime.instrument.follow(next.patches[track.patch], next.patches, now)) resync = true;
       if (!!track.mute !== !!old.mute) {
         if (track.mute) this.muted.add(track.id);
         else this.muted.delete(track.id);
@@ -133,6 +131,7 @@ export class SongPlayer {
       }
     });
     for (const [path, value] of liveValues(next)) set(path, value);
+    if (next.macros !== prev.macros) built.macros.update(next.macros ?? [], now);
     built.song = next;
 
     if (this.scheduler) {
@@ -287,6 +286,35 @@ export class SongPlayer {
     }
   }
 
+  /**
+   * Set a macro (0 to 1), moving every value it drives: one number from the
+   * game ("tension", "depth") that the song maps onto filters, levels and
+   * effects. It glides there over `fade` seconds (0.05 by default). An
+   * automation lane on the macro takes over again at the next seek or loop.
+   * Returns false if the song has no such macro.
+   */
+  public setMacro(id: string, value: number, options: { fade?: number } = {}): boolean {
+    const entry = this.requireSong().params.get(`macro.${id}`);
+    if (!entry) return false;
+    const now = this.ctx.currentTime;
+    const v = Math.min(1, Math.max(0, value));
+    for (const p of entry.params) {
+      p.cancelScheduledValues(now);
+      p.setTargetAtTime(v, now, Math.max(0.001, (options.fade ?? 0.05) / 3));
+    }
+    return true;
+  }
+
+  /** The song's macros, in order: what a game can set with setMacro */
+  public get macros(): { id: string; name: string }[] {
+    return (this.song?.macros ?? []).map(m => ({ id: m.id, name: m.name ?? m.id }));
+  }
+
+  /** A macro's value in the song (not where a game has set it); null if there's no such macro */
+  public macro(id: string): number | null {
+    return this.song?.macros?.find(m => m.id === id)?.value ?? null;
+  }
+
   /** Mute or unmute a track (for the game: a stem that drops out completely) */
   public setMute(trackId: string, muted: boolean) {
     if (muted) this.muted.add(trackId);
@@ -328,7 +356,7 @@ export class SongPlayer {
     if (!voice) return;
     this.held.delete(`${trackId}:${key}`);
     const t = this.requireSong().tracks.find(t => t.track.id === trackId);
-    t?.instrument.noteOff(voice as Parameters<typeof t.instrument.noteOff>[0], this.ctx.currentTime);
+    t?.instrument.noteOff(voice, this.ctx.currentTime);
   }
 
   /** Stop and free everything */
@@ -372,21 +400,11 @@ function shape(song: Song): string {
     meter: song.meter,
     nodes: Object.entries(song.nodes).map(([id, def]) => [id, fxShape(def)]),
     master: { ...song.master, gain: undefined },
-    tracks: song.tracks.map(t => [t.id, song.patches[t.patch]?.type]),
+    tracks: song.tracks.map(t => {
+      const patch = song.patches[t.patch];
+      return [t.id, patch?.type, patch?.type === 'stack' ? patch.zones.map(z => [z.id, song.patches[z.patch]?.type]) : null];
+    }),
     edges: song.edges.map(([from, to]) => [from, to]),
+    macros: macroShape(song.macros, livePaths(song)),
   });
-}
-
-/** Every value `update` can change in place, by its param path */
-function liveValues(song: Song): [path: string, value: number | Duration | Rate][] {
-  const values: [string, number | Duration | Rate][] = [];
-  for (const track of song.tracks) {
-    values.push([`${track.id}.gain`, track.gain ?? 1], [`${track.id}.pan`, track.pan ?? 0]);
-    const patch = song.patches[track.patch];
-    if (patch) for (const [name, value] of controlValues(patch)) values.push([`${track.id}.${name}`, value]);
-  }
-  for (const [id, def] of Object.entries(song.nodes)) for (const [name, value] of fxValues(def)) values.push([`${id}.${name}`, value]);
-  for (const [from, to, level] of song.edges) values.push([`${from}>${to}`, level ?? 1]);
-  values.push(['master.gain', song.master?.gain ?? 1]);
-  return values;
 }

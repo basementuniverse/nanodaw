@@ -8,7 +8,7 @@ All nine phases are built: the runtime and format, the DAW shell, the patch edit
 
 | Package | What it is |
 | --- | --- |
-| [`packages/song-runtime`](packages/song-runtime) | `@basementuniverse/song-runtime`. It loads a song file and plays it with Web Audio, live or offline. It has no dependencies and is about 17 KB minified and gzipped. Games install this. |
+| [`packages/song-runtime`](packages/song-runtime) | `@basementuniverse/song-runtime`. It loads a song file and plays it with Web Audio, live or offline. It has no dependencies and is about 19 KB minified and gzipped. Games install this. |
 | [`packages/song-tools`](packages/song-tools) | Private tools: the game export, the converter from the Portal game's old scores, and the WAV renderer. |
 | [`packages/daw`](packages/daw) | `@basementuniverse/mini-daw`, the DAW: a Vite app in plain TypeScript. |
 
@@ -97,7 +97,13 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
     - edits apply while the song plays, to notes already sounding as well as new ones. Switching a track to a patch of another type rebuilds the song;
     - the round light on a panel turns that part on or off.
     - Every knob that moves while the song plays (FM ratios and indexes and the wavetable position included) can be automated and MIDI-learned.
-  - **Patch management:** the header picks the track's patch and renames it. New gives the track a basic subtractive, FM or wavetable patch, or a copy of a starter patch, and Duplicate a copy of this one. Remove unused deletes patches no track plays. It warns when a patch is shared, since edits change every track that uses it.
+  - **Patch management:** the header picks the track's patch and renames it. New gives the track a basic subtractive, FM or wavetable patch, a stack of this one (below), or a copy of a starter patch, and Duplicate a copy of this one. Remove unused deletes patches nothing plays. It warns when a patch is shared, since edits change every track (and stack) that uses it.
+  - **Stacks** layer and split: one track plays several patches at once, each over its own **zone** of keys and velocities (Reason's Combinator calls these layers and splits; minidaw calls them zones, because a *layer* is a stem the game fades). New → Stack turns the track's patch into a stack with one zone playing it, so it sounds the same as before. The rack on top of the Patch tab has a row per zone:
+    - the patch it plays (any patch in the song, but not another stack), and + Zone adds one: a patch from this song, a new one or a starter patch;
+    - its key range across the keyboard: drag either end, or the middle to move it. Zones that overlap layer; zones side by side split the keyboard;
+    - level and pan (automatable), transpose, and a velocity range (softest to hardest note it plays), so a hard note can play a different sound;
+    - mute, and × to remove it (a stack keeps one zone).
+    - Click a zone to edit its patch in the panels below. Its knobs automate and MIDI-learn per zone (`v1.pad.filter.cutoff`), so two zones playing the same patch can be automated apart.
   - **Starter patches:** the Portal game's eight (lead, soft, pluck, bell, pad, bass, arp, string; the bell is FM, as in the game), an FM electric piano (`epiano`), and three wavetables: a drawbar `organ`, a `choir` that drifts between vowels, and `glass`.
 - **Live input:** play the selected track from the computer keyboard or a MIDI keyboard. Notes go through the song's effects, and you can play along while the song plays.
   - **Keys** (or the <code>`</code> key) turns the computer keyboard into a piano. A to ’ are C to F, with W, E, T, Y, U, O and P as the black keys. Z and X change octave; C and V change velocity. While it's on, those letters play notes instead of their shortcuts.
@@ -106,8 +112,13 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - **Add an effect** with + Effect: filter (with a slow sweep), 3-band EQ, drive, compressor, chorus, phaser, delay, reverb or bus. With a track or effect selected, the new effect goes into its path to master (an insert); otherwise it feeds master, ready to be connected.
   - **Connect** by dragging from an output (right) to an input (left). A send into a delay or reverb starts at −12 dB. Feedback loops are refused. Ctrl+click a connection to cut it.
   - **Remove** the selected effect with Delete or its Remove button. Whatever fed it is connected to whatever it fed, so taking out an insert doesn't silence the track.
-  - **The inspector** (on the right) shows the selected node: an effect's switches and knobs and its outputs, a track's level, pan and sends, or master's level and limiter. Each connection has its own level fader, and + Connect to… adds one. Rates and times can be locked to the tempo (Sync).
+  - **The inspector** (on the right) shows the selected node: an effect's switches and knobs and its outputs, a track's level, pan and sends, master's level and limiter, or a macro. Each connection has its own level fader, and + Connect to… adds one. Rates and times can be locked to the tempo (Sync).
   - Knob edits apply while the song plays, without a gap. Switches, and the reverb's decay, size and damping, rebuild the effect when you let go (a reverb's impulse response is generated from them).
+- **Macros:** one knob that sets several values, each over its own range: a "brightness" knob that opens two filters and turns the reverb down, say. Any number, each with a name.
+  - **Add one** with + Macro in Routing, or right-click any knob and choose a macro (or New macro) under *Add to macro*. A new target's range starts at the value's current setting at both ends, so nothing changes until you set the ends. In Routing you can also drag from a macro's output (its bottom) to a node's control input (its top) and pick a value.
+  - **The macro's inspector:** its name and knob, and each value it sets, grouped by node, with two knobs: its value with the macro at 0 and at 1 (either can be the higher one, to turn something down as the macro goes up). Exp moves in even ratios, for frequencies and rates. + Set a value… adds a target, and × removes one. In the graph, a purple control edge runs to each node with a value the macro sets (hover it to see which); Ctrl+click one to drop those targets.
+  - The macro sets the value: its own knob follows the macro (in purple) and can't be turned by hand until you take it off the macro (right-click → Remove from macro). A value has one driver, so a value with an automation lane can't join a macro; automate the macro instead.
+  - **The macro strip**, under the dock's tabs, has every macro's knob in reach from every tab. Click a name to open the macro in Routing. A macro's knob automates and MIDI-learns like any other (`macro.m1`), and a game sets it with `player.setMacro`.
 - **Automation** (a dock tab): one lane per automated value, along the song's timeline.
   - **Start a lane** by right-clicking any knob or fader (patch, effect, track level and pan, sends, master) and choosing Automate, or with + Lane. A new lane holds the current value, so nothing changes until you edit it.
   - **Edit:** click to add a point and drag it, drag a point to move it (snapped to the piano roll's grid; Alt for free), Shift+drag to draw a run of points, and double-click or Delete to remove one. Right-click a point for the curve into it: straight, exponential (even in pitch and loudness: use it for cutoff sweeps and fades) or a step.
@@ -145,7 +156,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
 
   In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
 
-Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track plays), levels, pans, mutes, sends, notes, effect values and automation change in place while the song plays. Other edits (adding or removing effects, rewiring, an effect's switches, tempo) rebuild the song and carry on from the same place.
+Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track or zone plays), levels, pans, mutes, sends, notes, effect values, zone settings, macro values and ranges, and automation change in place while the song plays. Other edits (adding or removing effects, zones or macro targets, rewiring, an effect's switches, tempo) rebuild the song and carry on from the same place.
 
 ## Using the runtime in a game
 
@@ -157,6 +168,7 @@ player.load(await (await fetch('music/brandenburg-6-allegro.song.json')).json())
 player.play();
 player.setLayer('melody', 0, { fade: 4 });   // fade a stem out, for reactive music
 player.jump('Theme');                         // move to a marker on the next bar line
+player.setMacro('tension', 0.8, { fade: 2 }); // turn one of the song's macro knobs
 player.onEnd = () => { /* next piece */ };
 ```
 
@@ -164,6 +176,7 @@ Reactive music:
 - `player.setLayer(layer, level, { fade })` fades every track in a layer.
 - `player.jump(marker or tick, { at })` moves to a marker without a gap, when the music reaches the next bar line (the default), the next beat (`'beat'`), the next marker (`'marker'`), a tick, or as soon as it can (`'now'`). It returns the context time of the jump; a later call replaces it, and `cancelJump()` forgets it. Notes held across the jump end there.
 - `player.markers` lists the markers and `player.markerTick(name)` finds one; `nextBoundary(tick, 'bar' | 'beat', ppq, meter)` is the next bar line or beat.
+- `player.setMacro(id, value, { fade })` turns a macro (0 to 1) over `fade` seconds (0.05 by default), moving every value it sets. `player.macros` lists the song's macros. So the song decides what "tension" means and the game only says how much.
 
 Installing it: the package has an ESM build and a CommonJS one, each with its own typings, so it works with bundlers, with TypeScript's `"moduleResolution": "node16"` or `"nodenext"`, and in a game that compiles to CommonJS (the Portal game does). Until it's on npm, a game installs it from this folder: `npm install ../minidaw/packages/song-runtime` (rebuild it with `npm run build` after changing it). In Firefox, which has no `AudioParam.cancelAndHoldAtTime`, a ramp interrupted mid-way jumps to its end.
 
@@ -183,7 +196,7 @@ Other entry points:
 - **Time** (`src/time`):
   - a tempo map with steps and linear ramps, exact in both directions;
   - automation lanes (`lin`, `exp`, `step`), written to `AudioParam`s a window at a time. Each ramp is in place before it starts moving.
-- **Synth** (`src/synth`): one instrument per track (`instrument.ts`), with a sound source per patch type:
+- **Synth** (`src/synth`): one instrument per track (`instrument.ts`), or for a stack one per zone (`stack.ts`: each note goes to the zones whose key and velocity ranges hold it, then through the zone's level and pan into the track), with a sound source per patch type:
   - subtractive (`subtractive.ts`): up to three oscillators: saw, square, band-limited pulse with PWM, triangle, sine, or seeded noise, each with unison;
   - FM (`fm.ts`): four operators in eight algorithms. An operator's frequency is its ratio control times the note's, and a modulator drives the frequency of the operators it feeds by its index times its own frequency. Operators start in phase, so every note has the same tone;
   - wavetable (`wavetable.ts`): one `PeriodicWave` per frame, all playing in phase; a waveshaper per frame turns the position signal into that frame's weight, so the position can sweep sounding notes;
@@ -198,6 +211,7 @@ Other entry points:
   - a master limiter.
   - `fxValues(node)` lists each effect's live values: those are its automation paths, and `update` changes them in place. Everything else about an effect is its structure.
 - **Graph** (`src/graph/build.ts`): tracks, effect nodes and edges become Web Audio nodes. Edges are post-fader and post-layer.
+- **Macros** (`src/engine/macros.ts`): each macro is a constant source wired into the audio params of every value it sets, through a gain for a straight range, or a fixed 2^x wave shaper for an exp one. So a macro moves its targets at audio rate, sounding notes included, and its ranges change in place. A value a macro sets ignores its own setting and automation lane.
 - **Scheduler** (`src/engine/scheduler.ts`): notes, automation and tempo-synced values are scheduled in windows. Live playback runs it from a timer and widens the lookahead when a background tab throttles timers. Offline rendering runs it between `suspend()` calls.
 
 ## Known limitations
@@ -217,6 +231,8 @@ Other entry points:
 - **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. When not recording, moving a knob changes the song's value; if the value has an automation lane, the lane still sets it during playback.
 - **Recording:** a take replaces nothing: there's no replace mode, so to redo a part, undo the take (or delete the notes) and record again. Knob moves are thinned to about one point per 64th note. A knob's lane while it's recorded is written by the DAW a frame at a time, so its points can be up to a frame (about 17 ms) late.
 - **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
+- **Stacks:** each zone is a full instrument, so a stack of three zones costs what three tracks do. Zones go into the track's own output, so they share its effects and sends: there are no effects per zone yet, and no crossfades between velocity ranges. Macros are the song's, not a stack's, so a stack copied into another song leaves its macros behind.
+- **Macros:** a value a macro sets can't also be automated (automate the macro). Adding or removing a target, or changing its curve, rebuilds the song; moving a range's ends doesn't. A macro set from a value that's tempo-synced takes seconds or Hz and overrides the sync, as automation does.
 - **Export:** there's no MIDI export. The game export and WAV export use Chrome's save picker; elsewhere they download. A WAV render takes a while for a long song, with no progress bar: about a sixth of the song’s length (Brandenburg 6, five and a half minutes, takes about a minute; see CPU below).
 - **Jumps:** `jump` lands no sooner than what's already scheduled (about 0.2 s ahead), so `'now'` isn't instant. Jumping restarts automation lanes and tempo-synced values from the new place, as a seek does; reverb and delay tails carry over.
 - **Layers in the DAW:** the Layers preview is the DAW's own state, so a rebuild keeps it, but it isn't saved and opening another song resets it.

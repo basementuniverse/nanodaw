@@ -365,7 +365,7 @@ describe('SongPlayer (live)', () => {
     player.update({ ...song, patches: { ...song.patches, lead: p1 } });
     expect(internals()).toBe(built);
     expect(built.params.get('lead.filter.resonance')!.value).toBe(4);
-    expect(built.tracks[0].instrument.current).toBe(p1);
+    expect((built.tracks[0].instrument as import('../src/synth/instrument').Instrument).current).toBe(p1);
 
     // Automated values keep following their lane
     player.update({ ...song, patches: { ...song.patches, lead: { ...p1, filter: { ...p1.filter, cutoff: 5000 } } } });
