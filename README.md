@@ -2,7 +2,7 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-All nine phases are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, FM and wavetable synths, and export to the game (layers and markers for reactive music). The Portal game (`../portal-game`) plays its music with the runtime. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
+All nine phases are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, FM and wavetable synths, and export to the game (layers and markers for reactive music). The Portal game (`../portal-game`) plays its music with the runtime. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md). Ideas for what could come next are in [docs/future-ideas.md](docs/future-ideas.md).
 
 ## Packages
 
@@ -213,7 +213,7 @@ Other entry points:
 - **Rebuilds:** an edit that rebuilds the song while it plays (adding an effect or changing its switches, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
 - **Structural patch edits:** turning a free LFO on or off, or changing its wave or targets, rebuilds that track's LFO chain, which can click on notes that are sounding. Other patch edits are smooth.
 - **MIDI import:** there's no preview of a part in the dialog; import it and listen. The MIDI reader is our own (about 200 lines, no dependency); files with SMPTE timing aren't supported. Copying and pasting a range of bars isn't done yet; duplicate covers the common case.
-- **Latency:** playing the Launchkey has slight latency. Chrome reports about 100 to 116 ms of output latency here; looking into it is deferred. Recording allows for it, so recorded notes land where you played them.
+- **Latency:** playing live through Bluetooth headphones has a noticeable delay (Chrome reports about 112 ms, and the headphones add more); on wired output or the laptop's speakers it feels instant. Recording allows for the latency Chrome reports, which doesn't include the headphones' own buffering. Measurements and ideas for going lower are in [docs/future-ideas.md](docs/future-ideas.md#engine-and-performance).
 - **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. When not recording, moving a knob changes the song's value; if the value has an automation lane, the lane still sets it during playback.
 - **Recording:** a take replaces nothing: there's no replace mode, so to redo a part, undo the take (or delete the notes) and record again. Knob moves are thinned to about one point per 64th note. A knob's lane while it's recorded is written by the DAW a frame at a time, so its points can be up to a frame (about 17 ms) late.
 - **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
