@@ -27,6 +27,8 @@ export class MidiLearn {
   /** CC values waiting for the next frame, by param path: a knob sends many per second */
   private pending = new Map<string, number>();
   private frame = 0;
+  /** While recording: takes a knob's value into an automation lane instead (true if it did) */
+  public record: ((path: string, value: number) => boolean) | null = null;
   /** The last CC that arrived, for the status readout */
   public last: { key: CcKey; value: number; path: string | null } | null = null;
 
@@ -100,6 +102,7 @@ export class MidiLearn {
       if (!info) continue;
       let v = info.scale.toValue(value / 127);
       v = info.step ? Math.round(v / info.step) * info.step : tidy(v);
+      if (this.record?.(path, v)) continue;
       this.store.edit(`${info.label} (MIDI)`, s => info.write(s, v), { merge: `cc:${path}` });
     }
     this.pending.clear();

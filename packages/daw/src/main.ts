@@ -2,6 +2,7 @@ import { validateSong } from '@basementuniverse/song-runtime';
 import { Engine } from './audio/engine';
 import { LiveInput } from './audio/live-input';
 import { ccName, MidiLearn } from './audio/midi-learn';
+import { Recorder } from './audio/recorder';
 import { newSong, updateTrack } from './state/edits';
 import { DEMO_SONGS, openDemo, openFile, openSong, restoreSession, saveSession, saveSong } from './state/files';
 import { Store } from './state/store';
@@ -21,8 +22,9 @@ const engine = new Engine(store);
 const live = new LiveInput(store, engine);
 const learn = new MidiLearn(store);
 live.onControl = (channel, cc, value) => learn.control(channel, cc, value);
+const recorder = new Recorder(store, engine, live, learn);
 
-const transport = createTransport(store, engine);
+const transport = createTransport(store, engine, recorder);
 const arrange = createArrange(store, engine);
 const dock = createDock(store, engine, live);
 arrange.onPianoFocus(tick => dock.piano.focus(tick));
@@ -32,7 +34,8 @@ const fileLabel = el('span', { class: 'status-file' });
 const warnings = el('button', { class: 'status-warnings', on: { click: () => showWarnings() } });
 const audio = el('span', { class: 'status-audio' });
 const midiStatus = el('span', { class: 'status-midi' });
-const status = el('footer', { class: 'status' }, fileLabel, warnings, el('div', { class: 'spacer' }), midiStatus, audio);
+const recordStatus = el('span', { class: 'status-record' });
+const status = el('footer', { class: 'status' }, fileLabel, warnings, el('div', { class: 'spacer' }), recordStatus, midiStatus, audio);
 
 installParamMenus(store, learn, live, e => showError('Couldn’t do that', e));
 /** MIDI learn's state, and the last knob moved on a controller */
@@ -47,6 +50,19 @@ function renderMidiStatus() {
   else midiStatus.textContent = '';
 }
 learn.onChange(renderMidiStatus);
+
+/** The take being recorded */
+function renderRecordStatus() {
+  recordStatus.hidden = !recorder.recording;
+  const counting = engine.countingIn;
+  recordStatus.classList.toggle('counting', counting);
+  recordStatus.textContent = counting
+    ? 'Count-in…'
+    : `Recording · ${recorder.notes} note${recorder.notes === 1 ? '' : 's'} · R to stop recording`;
+}
+recorder.onChange(renderRecordStatus);
+engine.onChange(renderRecordStatus);
+renderRecordStatus();
 
 let problems: { path: string; message: string }[] = [];
 function showWarnings() {
@@ -154,6 +170,13 @@ window.addEventListener('keydown', e => {
     case 'l':
       toggleLoop(store);
       break;
+    case 'r':
+      try {
+        recorder.toggle();
+      } catch (err) {
+        showError('Can’t record', err);
+      }
+      break;
     case 'f':
       store.setView({ follow: !store.view.follow });
       break;
@@ -202,7 +225,12 @@ window.addEventListener('drop', e => {
 });
 
 // ---- every frame: playhead, displays, meters ----------------------------------------
+let wasCounting = false;
 function frame() {
+  if (engine.countingIn !== wasCounting) {
+    wasCounting = !wasCounting;
+    renderRecordStatus();
+  }
   transport.frame();
   arrange.frame();
   dock.piano.frame();
@@ -222,7 +250,7 @@ renderStatus();
 void start();
 
 // For poking at from the console while developing
-Object.assign(window, { daw: { store, engine, live, learn } });
+Object.assign(window, { daw: { store, engine, live, learn, recorder } });
 
 // MIDI devices: reconnect without asking if Chrome already allowed it
 void live.connectMidi(false);

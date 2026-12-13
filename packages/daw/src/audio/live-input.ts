@@ -35,6 +35,11 @@ export class LiveInput {
   private listeners = new Set<() => void>();
   /** Control changes (knobs, faders) go here: MIDI learn */
   public onControl: ((channel: number, cc: number, value: number) => void) | null = null;
+  /**
+   * Every note played, as it starts (velocity > 0) and ends (velocity 0):
+   * recording. `time` is when it was played (a performance.now() time).
+   */
+  public onNote: ((track: string, key: number, velocity: number, time: number) => void) | null = null;
 
   public constructor(
     private readonly store: Store,
@@ -53,19 +58,21 @@ export class LiveInput {
     for (const l of this.listeners) l();
   }
 
-  public noteOn(source: string, key: number, velocity: number) {
+  public noteOn(source: string, key: number, velocity: number, time = performance.now()) {
     const track = this.store.view.selected;
     if (!track || key < 0 || key > 127) return;
-    this.noteOff(source);
+    this.noteOff(source, time);
     this.held.set(source, { track, key });
     this.engine.noteOn(track, key, velocity);
+    this.onNote?.(track, key, velocity, time);
   }
 
-  public noteOff(source: string) {
+  public noteOff(source: string, time = performance.now()) {
     const note = this.held.get(source);
     if (!note) return;
     this.held.delete(source);
     this.engine.noteOff(note.track, note.key);
+    this.onNote?.(note.track, note.key, 0, time);
   }
 
   public releaseAll(which: (source: string) => boolean = () => true) {
@@ -86,7 +93,7 @@ export class LiveInput {
     if (!this.keyboard || e.ctrlKey || e.metaKey || e.altKey) return false;
     const semis = KEY_CODES[e.code];
     if (semis !== undefined) {
-      if (!e.repeat) this.noteOn(`key:${e.code}`, this.base + semis, this.velocity);
+      if (!e.repeat) this.noteOn(`key:${e.code}`, this.base + semis, this.velocity, e.timeStamp);
       return true;
     }
     const step = { KeyZ: -12, KeyX: 12 }[e.code];
@@ -106,7 +113,7 @@ export class LiveInput {
   }
 
   public keyUp(e: KeyboardEvent) {
-    if (KEY_CODES[e.code] !== undefined) this.noteOff(`key:${e.code}`);
+    if (KEY_CODES[e.code] !== undefined) this.noteOff(`key:${e.code}`, e.timeStamp);
   }
 
   // ---- MIDI ---------------------------------------------------------------------------
@@ -149,7 +156,7 @@ export class LiveInput {
         continue;
       }
       devices.push(input.name ?? 'MIDI input');
-      input.onmidimessage = e => this.message(input.id, e.data);
+      input.onmidimessage = e => this.message(input.id, e.data, e.timeStamp);
     }
     // Notes from a device that went away would hang
     const live = new Set([...this.access.inputs.values()].filter(i => i.state === 'connected').map(i => i.id));
@@ -158,13 +165,13 @@ export class LiveInput {
     this.changed();
   }
 
-  private message(port: string, data: Uint8Array | null) {
+  private message(port: string, data: Uint8Array | null, time: number) {
     if (!data || data.length < 2) return;
     const kind = data[0] & 0xf0;
     const channel = data[0] & 0x0f;
     const source = `midi:${port}:${channel}:${data[1]}`;
-    if (kind === 0x90 && data[2] > 0) this.noteOn(source, data[1], data[2]);
-    else if (kind === 0x80 || kind === 0x90) this.noteOff(source);
+    if (kind === 0x90 && data[2] > 0) this.noteOn(source, data[1], data[2], time);
+    else if (kind === 0x80 || kind === 0x90) this.noteOff(source, time);
     else if (kind === 0xb0 && (data[1] === 123 || data[1] === 120)) this.releaseAll(k => k.startsWith(`midi:${port}:`));
     else if (kind === 0xb0 && data.length > 2) this.onControl?.(channel, data[1], data[2]);
   }

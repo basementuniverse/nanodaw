@@ -10,6 +10,9 @@ const PATHS: Record<string, string> = {
   redo: '<path d="M10.5 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10"/>',
   ghosts: '<rect x="2" y="4" width="5" height="2.5" rx=".5"/><rect x="8" y="9" width="6" height="2.5" rx=".5" fill="currentColor"/>',
   fit: '<path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/>',
+  record: '<circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none"/>',
+  click: '<path d="M5.5 2.5h5l2.5 11h-10zM3.5 10.5h9M8 10.5 11.5 4"/>',
+  caret: '<path d="M5 6.5 8 9.5l3-3"/>',
   arrange: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="4" cy="12" r="2"/><path d="M6 4.5 10 7.5M6 11.5 10 8.5"/>',
 };
 

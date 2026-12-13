@@ -153,18 +153,47 @@ export class SongPlayer {
 
   /** The play position you can hear (allowing for output latency), in ticks */
   public get position(): Tick {
-    if (!this.scheduler || !this.playing) return 0;
-    return this.scheduler.tickAt(this.ctx.currentTime - (this.ctx.outputLatency || 0));
+    return this.positionAt(this.ctx.currentTime - (this.ctx.outputLatency || 0));
   }
 
-  /** Start playing, from a tick (0 by default) */
-  public play(options: { from?: Tick } = {}) {
+  /**
+   * The position of the music sounding at a context time. For a key pressed
+   * at context time t, that's `positionAt(t - outputLatency)`: where it was
+   * pressed against what the player could hear. Before a delayed start
+   * (`play`'s `at`), it's where playing will start.
+   */
+  public positionAt(contextTime: number): Tick {
+    if (!this.scheduler || !this.playing) return 0;
+    return this.scheduler.tickAt(contextTime);
+  }
+
+  /** The context time when playing started, or will start (`play`'s `at`) */
+  public get startTime(): number {
+    return this.started;
+  }
+
+  /**
+   * Called as each stretch of the song is scheduled, with the context time
+   * of any tick in it (`from` inclusive, `to` exclusive), a little ahead of
+   * when it sounds. Loops and seeks come as new stretches.
+   */
+  public onSchedule: ((from: Tick, to: Tick, timeOf: (tick: Tick) => number) => void) | null = null;
+  private started = 0;
+
+  /**
+   * Start playing, from a tick (0 by default). `at` is the context time to
+   * start at, for a count-in; by default it's now (allowing a few ms to
+   * schedule).
+   */
+  public play(options: { from?: Tick; at?: number } = {}) {
     const built = this.requireSong();
     this.stop();
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     this.scheduler = new Scheduler(built, this.loop === undefined ? {} : { loop: this.loop });
+    this.scheduler.onWindow = (from, to, timeOf) => this.onSchedule?.(from, to, timeOf);
     this.applyMutes(true);
-    this.scheduler.start(options.from ?? 0, this.ctx.currentTime + 0.05);
+    this.started = Math.max(this.ctx.currentTime + 0.05, options.at ?? 0);
+    this.scheduler.start(options.from ?? 0, this.started);
     this.lastTick = performance.now();
     this.tick();
     this.timer = setInterval(() => this.tick(), this.interval);

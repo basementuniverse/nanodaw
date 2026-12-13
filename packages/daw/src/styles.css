@@ -104,6 +104,29 @@ button {
   border-color: rgba(127, 217, 154, 0.5);
 }
 
+.tool.record {
+  color: #a85a52;
+}
+
+.tool.record.on {
+  color: #ff6b5e;
+  border-color: rgba(255, 107, 94, 0.55);
+  background: rgba(255, 107, 94, 0.1);
+}
+
+.tool.record.counting svg {
+  animation: pulse 0.35s ease-in-out infinite alternate;
+}
+
+.record-options {
+  gap: 2px;
+}
+
+.record-options .tool.options {
+  width: 18px;
+  padding: 0;
+}
+
 .tool.small {
   width: 24px;
   height: 22px;
@@ -1026,6 +1049,15 @@ button {
   from {
     opacity: 0.4;
   }
+}
+
+.status-record {
+  color: #ff6b5e;
+  font-family: var(--mono);
+}
+
+.status-record.counting {
+  animation: pulse 0.35s ease-in-out infinite alternate;
 }
 
 .status-midi {

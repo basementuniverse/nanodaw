@@ -1,5 +1,7 @@
-import { SongPlayer, songEnd, SongError, type Tick } from '@basementuniverse/song-runtime';
+import { SongPlayer, songEnd, SongError, TempoMap, type Tick } from '@basementuniverse/song-runtime';
 import type { Change, Store } from '../state/store';
+import { beatTicks, countInBeats, meterAt } from '../view/beats';
+import { Metronome } from './metronome';
 
 export interface Levels {
   /** Peak level per channel since the last read, linear */
@@ -21,6 +23,11 @@ export class Engine {
   private playedFrom: Tick = 0;
   /** The last error from loading the song, if it failed */
   public error: string | null = null;
+  public metronome: Metronome | null = null;
+  /** The metronome clicks while playing (a count-in always clicks) */
+  public click = false;
+  /** Called just before playing stops (by Stop, or by playing from somewhere else) */
+  public onStopping: (() => void) | null = null;
   /** Keys sounding from previews and live input, with how many sources hold each */
   public readonly held = new Map<number, number>();
   private heldListeners = new Set<() => void>();
@@ -58,6 +65,13 @@ export class Engine {
       return a;
     });
     this.player = new SongPlayer(ctx, { destination: bus });
+    const metronome = new Metronome(ctx);
+    this.metronome = metronome;
+    this.player.onSchedule = (from, to, timeOf) => {
+      // A new stretch replaces any clicks already scheduled from its start (a rebuild restarts the schedule)
+      metronome.cancel(timeOf(from));
+      if (this.click) metronome.beats(this.store.song.ppq, this.store.song.meter, from, to, timeOf);
+    };
     this.player.onEnd = () => {
       this.store.setView({ cursor: this.playedFrom });
       this.changed();
@@ -116,21 +130,57 @@ export class Engine {
     return this.playing ? this.player!.position : this.store.view.cursor;
   }
 
-  public play(from = this.store.view.cursor) {
+  /**
+   * Play from a tick (the cursor by default). With `countIn`, the
+   * metronome first counts that many bars in, and the song starts after.
+   */
+  public play(from = this.store.view.cursor, options: { countIn?: number } = {}) {
     const player = this.start();
     if (this.error) return;
+    if (player.playing) this.onStopping?.();
     const { loop, looping } = this.store.view;
     // Starting past the end (or past a loop) starts from the top of it
     const end = looping && loop ? loop[1] : songEnd(this.store.song);
     if (from >= end) from = looping && loop ? loop[0] : 0;
     this.playedFrom = from;
-    player.play({ from });
+    this.metronome!.cancel(0);
+    const beats = options.countIn ? countInBeats(this.store.song.ppq, this.store.song.meter, from, options.countIn) : [];
+    if (beats.length) {
+      const seconds = this.beatSeconds(from);
+      const at = this.ctx!.currentTime + 0.1 + beats.length * seconds;
+      for (const beat of beats) this.metronome!.click(at - beat.before * seconds, beat.downbeat);
+      player.play({ from, at });
+    } else player.play({ from });
     this.changed();
+  }
+
+  /** How long one beat (the meter's unit) lasts at a tick */
+  public beatSeconds(tick: Tick): number {
+    const { ppq, meter, tempo } = this.store.song;
+    // Tempo is in quarter notes (ppq ticks) per minute
+    return (60 / new TempoMap(ppq, tempo).bpmAt(tick)) * (beatTicks(ppq, meterAt(meter, tick)[2]) / ppq);
+  }
+
+  /** Still counting in: playing has been asked for, and the song hasn't started yet */
+  public get countingIn(): boolean {
+    return this.playing && this.heardAt(performance.now()) < this.player!.startTime;
+  }
+
+  /**
+   * The context time of the music heard at a moment (a performance.now()
+   * time, such as an event's timeStamp): output latency behind the time
+   * being scheduled.
+   */
+  public heardAt(time: number): number {
+    const ctx = this.ctx!;
+    return ctx.currentTime + (time - performance.now()) / 1000 - (ctx.outputLatency || 0);
   }
 
   /** Stop where the playhead is; stopping again returns to where play started, then to the top */
   public stop() {
+    this.metronome?.cancel(0);
     if (this.playing) {
+      this.onStopping?.();
       const at = this.player!.position;
       this.player!.stop();
       this.store.setView({ cursor: Math.round(at) });

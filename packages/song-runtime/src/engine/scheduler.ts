@@ -41,6 +41,8 @@ export class Scheduler {
   public finished = false;
   /** Tracks not to schedule (muted) */
   public readonly skip = new Set<string>();
+  /** Called for each window scheduled, with the context time of any tick in it: for a metronome, say */
+  public onWindow: ((from: Tick, to: Tick, timeOf: (tick: Tick) => number) => void) | null = null;
 
   public constructor(private readonly built: BuiltSong, options: { loop?: [Tick, Tick] | null; end?: Tick } = {}) {
     this.end = options.end ?? songEnd(built.song);
@@ -193,6 +195,7 @@ export class Scheduler {
       this.indexes[t] = i;
     }
     for (const lane of this.lanes.values()) lane.advance(to);
+    this.onWindow?.(from, to, this.timeOf);
 
     // Tempo-synced values follow the tempo map
     if (song.tempo.length > 1) {

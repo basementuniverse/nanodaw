@@ -1,5 +1,6 @@
 import { TempoMap } from '@basementuniverse/song-runtime';
 import type { Engine } from '../audio/engine';
+import type { Recorder } from '../audio/recorder';
 import { newSong, setBpm, setMasterGain, setTitle } from '../state/edits';
 import { DEMO_SONGS, downloadSong, openDemo, openSong, pickFile, saveSong } from '../state/files';
 import type { Store } from '../state/store';
@@ -8,6 +9,7 @@ import { Fader, faderGain, formatDb } from './controls';
 import { bindParam } from './param-menu';
 import { el } from './dom';
 import { icon } from './icons';
+import { dropdown, type MenuEntry } from './menu';
 import { showError } from './dialogs';
 import { importMidi } from './import-dialog';
 
@@ -16,7 +18,7 @@ export function confirmDiscard(store: Store): boolean {
   return !store.dirty || confirm('Discard the unsaved changes to this song?');
 }
 
-export function createTransport(store: Store, engine: Engine) {
+export function createTransport(store: Store, engine: Engine, recorder: Recorder) {
   const button = (name: string, title: string, onClick: () => void) =>
     el('button', { class: `tool ${name}`, title, on: { click: onClick } }, icon(name));
 
@@ -85,6 +87,46 @@ export function createTransport(store: Store, engine: Engine) {
   const loop = button('loop', 'Loop (L); drag in the ruler to set the range', () => toggleLoop(store));
   const follow = button('follow', 'Follow the playhead (F)', () => store.setView({ follow: !store.view.follow }));
 
+  // ---- recording ------------------------------------------------------------------
+  const record = button('record', 'Record (R): into the selected track, from the cursor after a count-in; while playing, starts now', () => {
+    try {
+      recorder.toggle();
+    } catch (e) {
+      showError('Can’t record', e);
+    }
+  });
+  const click = button('click', 'Metronome', () => recorder.setPref('click', !recorder.prefs.click));
+  const recordOptions = el('button', { class: 'tool small options', title: 'Recording options' }, icon('caret'));
+  const checked = (on: boolean, label: string) => `${on ? '✓' : '\u2003'} ${label}`;
+  const recordMenu = dropdown(
+    recordOptions,
+    (): MenuEntry[] => {
+      const { countIn, quantise, offset, click: clicking } = recorder.prefs;
+      return [
+        { heading: 'Count-in' },
+        ...[0, 1, 2].map(bars => ({ label: checked(countIn === bars, bars ? `${bars} bar${bars > 1 ? 's' : ''}` : 'None'), run: () => recorder.setPref('countIn', bars) })),
+        { heading: 'Recording' },
+        {
+          label: checked(quantise, 'Quantise note starts'),
+          title: 'To the piano roll’s grid (sixteenths when it’s Auto)',
+          run: () => recorder.setPref('quantise', !quantise),
+        },
+        {
+          label: `\u2003 Timing offset: ${offset} ms…`,
+          title: 'If recorded notes land late, a positive offset moves them earlier',
+          run: () => {
+            const answer = prompt('Move recorded notes earlier by this many milliseconds (negative: later)', String(offset));
+            const ms = Number(answer);
+            if (answer !== null && Number.isFinite(ms)) recorder.setPref('offset', Math.max(-500, Math.min(500, Math.round(ms))));
+          },
+        },
+        { heading: 'Metronome' },
+        { label: checked(clicking, 'Click while playing'), run: () => recorder.setPref('click', !clicking) },
+      ];
+    },
+    e => showError('Couldn’t do that', e),
+  );
+
   // ---- displays -------------------------------------------------------------
   const position = el('div', { class: 'lcd-main' });
   const time = el('div', { class: 'lcd-sub' });
@@ -121,7 +163,8 @@ export function createTransport(store: Store, engine: Engine) {
     el('div', { class: 'menu-wrap' }, menuButton, menu),
     title,
     el('div', { class: 'group' }, undo, redo),
-    el('div', { class: 'group transport-buttons' }, home, stop, play, loop, follow),
+    el('div', { class: 'group transport-buttons' }, home, stop, play, record, loop, follow),
+    el('div', { class: 'group record-options' }, click, recordMenu),
     lcd,
     tempo,
     el('div', { class: 'spacer' }),
@@ -142,12 +185,15 @@ export function createTransport(store: Store, engine: Engine) {
     loop.classList.toggle('on', view.looping);
     follow.classList.toggle('on', view.follow);
     play.classList.toggle('on', engine.playing);
+    record.classList.toggle('on', recorder.recording);
+    click.classList.toggle('on', recorder.prefs.click);
   }
 
   // Peak meter with a slow fall, like a hardware meter
   const shown = [0, 0];
   let tempoCache: { song: unknown; map: TempoMap } | null = null;
   function frame() {
+    record.classList.toggle('counting', recorder.recording && engine.countingIn);
     const tick = engine.position;
     if (!tempoCache || tempoCache.song !== store.song) tempoCache = { song: store.song, map: new TempoMap(store.song.ppq, store.song.tempo) };
     position.textContent = formatPosition(tick, store.song.ppq, store.song.meter);
@@ -166,6 +212,7 @@ export function createTransport(store: Store, engine: Engine) {
 
   store.subscribe(render);
   engine.onChange(render);
+  recorder.onChange(render);
   render();
   return { element, frame };
 }

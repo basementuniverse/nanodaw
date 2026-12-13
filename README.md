@@ -94,6 +94,13 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - A lane holds its first value before its first point and its last after its last. While a value has a lane, the lane sets it during playback; its knob turns orange.
   - Lane edits apply while the song plays.
 - **MIDI learn:** right-click a knob or fader and choose MIDI learn, then move a knob on your controller. From then on that controller knob drives it (an M on the knob). The CC numbers aren't hard-coded, because they differ between Launchkey models and modes. A CC drives one value; learning it again moves it. Mappings are kept in this browser rather than in the song, by the value's path (`v1.filter.cutoff`, `reverb.mix`), so they carry over to songs with the same track and effect ids (renaming a track keeps its id). The status bar shows the last CC received and what it drives. Esc cancels learning.
+- **Recording:** press Record (or R) to record what you play into the track you play it on (the selected track). From a stop, the metronome counts in a bar and the song plays from the cursor; while the song plays, recording starts at once (punch in). Press Record again to stop recording and keep playing, or Stop to stop both.
+  - Notes are added to what's there. With the loop on, each pass adds more, and a note held over the loop's jump back ends at the loop's end. A note played up to half a beat before the count-in ends lands on the first beat; earlier ones are practice and aren't kept.
+  - A whole take is one undo step, and the notes appear as you let go of each key.
+  - **Knobs:** while recording, a knob mapped with MIDI learn writes its moves into the value's automation lane instead of changing the song's value. From the first move it replaces what the lane had (it "latches"), until recording stops or the loop jumps back; then the lane goes back to what it was. Knobs on screen aren't recorded.
+  - **Options** (the arrow by the metronome): count-in of none, one or two bars; quantise note starts to the piano roll's grid (sixteenths when it's on Auto); and a timing offset. These are kept in this browser.
+  - **Timing:** a note lands where you played it against what you could hear, allowing for the output latency the status bar shows. If your notes still land late (a USB keyboard takes a few milliseconds to send), set a positive timing offset.
+- **Metronome:** the metronome button clicks each beat while the song plays, higher on the first beat of a bar. It follows tempo and meter changes and loops, and it isn't part of the song (it isn't exported or rendered).
 - **Undo and redo** cover every change to the song. A fader drag is one step.
 - **Shortcuts:**
 
@@ -102,6 +109,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   | Space | Play or stop |
   | Enter | Go to start |
   | L | Loop |
+  | R | Record, or stop recording |
   | F | Follow |
   | G | Show other tracks in the piano roll |
   | M, S | Mute or solo the selected track |
@@ -137,7 +145,9 @@ Other entry points:
 - `parseSong(json)` migrates and validates the song, and throws a `SongError` if it's invalid.
 - `stringifySong(song)` writes song JSON that's easy to read and diff.
 - `player.update(song)` applies an edited song while it plays, patch edits included; `player.setSolo(ids)` solos tracks.
-- `player.position` is the position you hear, allowing for output latency, so it can drive visuals.
+- `player.position` is the position you hear, allowing for output latency, so it can drive visuals. `player.positionAt(time)` is the position sounding at a context time.
+- `player.play({ from, at })` starts at a tick, and at a context time if you give one (to line up with something, such as a count-in).
+- `player.onSchedule(from, to, timeOf)` is called as each stretch of the song is scheduled, a little ahead, with the context time of any tick in it: for sounds that must stay in time with the music, such as a metronome, or game events on the beat.
 
 ## How it works
 
@@ -173,7 +183,8 @@ Other entry points:
 - **Rebuilds:** an edit that rebuilds the song while it plays (adding an effect or changing its switches, for example) cuts reverb and delay tails. The old build fades out over about 30 ms, so there's no click.
 - **Structural patch edits:** turning a free LFO on or off, or changing its wave or targets, rebuilds that track's LFO chain, which can click on notes that are sounding. Other patch edits are smooth.
 - **MIDI import:** there's no preview of a part in the dialog; import it and listen. The MIDI reader is our own (about 200 lines, no dependency); files with SMPTE timing aren't supported. Copying and pasting a range of bars isn't done yet; duplicate covers the common case.
-- **Latency:** playing the Launchkey has slight latency. Chrome reports about 100 to 116 ms of output latency here; looking into it is deferred.
-- **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. Moving a knob while the song plays changes the song's value, not its automation lane; recording knob moves into lanes comes with recording, in phase 7.
+- **Latency:** playing the Launchkey has slight latency. Chrome reports about 100 to 116 ms of output latency here; looking into it is deferred. Recording allows for it, so recorded notes land where you played them.
+- **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. When not recording, moving a knob changes the song's value; if the value has an automation lane, the lane still sets it during playback.
+- **Recording:** a take replaces nothing: there's no replace mode, so to redo a part, undo the take (or delete the notes) and record again. Knob moves are thinned to about one point per 64th note. A knob's lane while it's recorded is written by the DAW a frame at a time, so its points can be up to a frame (about 17 ms) late.
 - **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
 - **graph-builder:** version 1.7's ESM build exports only the `GraphBuilder` class, not the enums its types declare (`PortType`, `PortSide` and so on). The DAW uses their string values instead. Only one graph-builder can run on a page, because of how its input manager works.
