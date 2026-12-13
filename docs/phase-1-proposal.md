@@ -68,7 +68,7 @@ export interface Song {
   meter: MeterPoint[];
   end?: Tick;                       // defaults to the end of the last note
   loop?: [Tick, Tick];
-  markers?: { tick: Tick; name: string }[];
+  markers?: { tick: Tick; name: string }[];   // a game jumps to them by name, so keep names unique
   patches: Record<string, Patch>;
   tracks: Track[];
   nodes: Record<string, FxNode>;    // buses and effects
@@ -250,6 +250,7 @@ player.play({ from: 0 });             // live: lookahead scheduler
 player.seek(tick); player.stop();
 player.setLoop([start, end] | null);
 player.setLayer('melody', 0.2, { fade: 2 });   // for reactive music
+player.jump('B', { at: 'bar' });      // phase 9: to a marker, seamlessly, on the next bar line
 player.position;                      // current tick
 player.noteOn(trackId, key, velocity); player.noteOff(trackId, key);   // live keyboard (Launchkey)
 player.update(song);                  // DAW edits: rebuild only what changed (phase 2+)

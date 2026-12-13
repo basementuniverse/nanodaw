@@ -134,3 +134,17 @@ export function barToTick(bar: number, ppq: number, meter: MeterPoint[]): Tick {
   }
   return 0;
 }
+
+/**
+ * The first bar line (or beat) at or after a tick: where a change to the
+ * music can land in time.
+ */
+export function nextBoundary(tick: Tick, unit: 'bar' | 'beat', ppq: number, meter: MeterPoint[]): Tick {
+  const at = barBeatAt(tick, ppq, meter);
+  const barStart = barToTick(at.bar, ppq, meter);
+  if (unit === 'bar') return barStart === tick ? tick : barToTick(at.bar + 1, ppq, meter);
+  if (at.tick === 0) return tick;
+  const points = meter.length ? meter : [[0, 4, 4] as MeterPoint];
+  const unitNote = [...points].reverse().find(p => p[0] <= tick)?.[2] ?? 4;
+  return Math.min(tick - at.tick + (ppq * 4) / unitNote, barToTick(at.bar + 1, ppq, meter));
+}

@@ -31,6 +31,8 @@ export class Engine {
   /** Keys sounding from previews and live input, with how many sources hold each */
   public readonly held = new Map<number, number>();
   private heldListeners = new Set<() => void>();
+  /** Layers turned down in the Layers preview (not part of the song); missing means full */
+  public readonly layerLevels = new Map<string, number>();
 
   public constructor(private readonly store: Store) {
     store.subscribe(changes => this.sync(changes));
@@ -85,6 +87,7 @@ export class Engine {
   private reload() {
     try {
       this.player!.load(this.store.song);
+      this.applyLayers();
       this.error = null;
     } catch (e) {
       this.error = e instanceof SongError ? e.message : String(e);
@@ -94,13 +97,16 @@ export class Engine {
   private sync(changes: ReadonlySet<Change>) {
     if (!this.player) return;
     if (changes.has('file')) {
-      // A different song: start again from the top
+      // A different song: start again from the top, every layer up
       this.player.stop();
+      this.layerLevels.clear();
       this.reload();
       this.changed();
     } else if (changes.has('song')) {
       try {
         this.player.update(this.store.song);
+        // An update that rebuilt the song starts every layer at full again
+        this.applyLayers();
         this.error = null;
       } catch (e) {
         this.error = e instanceof SongError ? e.message : String(e);
@@ -110,6 +116,23 @@ export class Engine {
       this.applySolo();
       this.applyLoop();
     }
+  }
+
+  /** Fade a layer, as a game would (`player.setLayer`), for the preview */
+  public setLayerLevel(layer: string, level: number) {
+    if (level >= 1) this.layerLevels.delete(layer);
+    else this.layerLevels.set(layer, level);
+    try {
+      this.player?.setLayer(layer, level, { fade: 0.08 });
+    } catch {
+      // No song loaded: it applies when one is
+    }
+    this.changed();
+  }
+
+  private applyLayers() {
+    if (!this.player?.song) return;
+    for (const [layer, level] of this.layerLevels) this.player.setLayer(layer, level, { fade: 0.01 });
   }
 
   private applySolo() {

@@ -1,8 +1,9 @@
 import { parseSong } from '../format/migrate';
-import type { Duration, Rate, Song, Tick } from '../format/types';
+import type { Duration, Marker, Rate, Song, Tick } from '../format/types';
 import { fxShape, fxValues } from '../fx';
 import { buildSong, trackNotes, type BuiltSong } from '../graph/build';
 import { controlValues } from '../synth/instrument';
+import { nextBoundary } from '../time/tempo-map';
 import { Scheduler, songEnd } from './scheduler';
 
 export interface SongPlayerOptions {
@@ -22,7 +23,8 @@ export interface SongPlayerOptions {
  * const player = new SongPlayer(new AudioContext());
  * player.load(await (await fetch('song.json')).json());
  * player.play();
- * player.setLayer('melody', 0, { fade: 4 });
+ * player.setLayer('melody', 0, { fade: 4 });   // a stem fades out
+ * player.jump('Chorus');                        // on the next bar line
  * ```
  */
 export class SongPlayer {
@@ -229,6 +231,49 @@ export class SongPlayer {
   public setLoop(loop: [Tick, Tick] | null) {
     this.loop = loop;
     this.scheduler?.setLoop(loop);
+  }
+
+  /** The song's markers, in time order */
+  public get markers(): Marker[] {
+    return [...(this.song?.markers ?? [])].sort((a, b) => a.tick - b.tick);
+  }
+
+  /** Where a marker is, by name; null if there's no such marker */
+  public markerTick(name: string): Tick | null {
+    return this.song?.markers?.find(m => m.name === name)?.tick ?? null;
+  }
+
+  /**
+   * Move to a marker (by name) or a tick without a gap, when the music
+   * reaches a point that keeps it in time: the next bar line (the default),
+   * the next beat, the next marker, or a tick of your own. `'now'` goes as
+   * soon as it can (within the lookahead, about 0.2 s). Notes held across the
+   * jump end there, and a loop or the song's end, if it comes first, jumps
+   * instead. A later call replaces a jump that hasn't happened yet.
+   *
+   * Returns the context time when the jump will be heard (for lining up
+   * something else with it), or null if the song isn't playing or there's
+   * no such marker. To start at a marker, use `play({ from: markerTick(name) })`.
+   */
+  public jump(to: string | Tick, options: { at?: 'now' | 'beat' | 'bar' | 'marker' | Tick } = {}): number | null {
+    const song = this.song;
+    const scheduler = this.scheduler;
+    const from = scheduler?.scheduledTick ?? null;
+    if (!song || !scheduler || !this.playing || from === null) return null;
+    const target = typeof to === 'number' ? to : this.markerTick(to);
+    if (target === null) return null;
+    const at = options.at ?? 'bar';
+    let tick: Tick;
+    if (typeof at === 'number') tick = at;
+    else if (at === 'now') tick = from;
+    else if (at === 'marker') tick = this.markers.find(m => m.tick >= from)?.tick ?? Infinity;
+    else tick = nextBoundary(from, at, song.ppq, song.meter);
+    return scheduler.queueJump(tick, Math.max(0, target));
+  }
+
+  /** Forget a jump that hasn't happened yet */
+  public cancelJump() {
+    this.scheduler?.cancelJump();
   }
 
   /** Fade every track in a layer to a level (0 to 1), over `fade` seconds */

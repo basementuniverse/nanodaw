@@ -1,3 +1,4 @@
+import { holdAt } from '../util/math';
 import type { Env, LfoTarget } from '../format/types';
 
 // What a voice is made of, shared by every patch type, and what a sound
@@ -124,7 +125,7 @@ export function attack(param: AudioParam, time: number, peak: number, env: Env, 
 
 /** From wherever the envelope is, fall to its base */
 export function release(param: AudioParam, time: number, seconds: number, base = 0) {
-  param.cancelAndHoldAtTime(time);
+  holdAt(param, time);
   param.setTargetAtTime(base, time, Math.max(0.002, seconds / 4));
 }
 

@@ -48,6 +48,10 @@ describe('positions and names', () => {
     expect(snapTick(500, PPQ, [[0, 4, 4]], 0.1)).toBe(480);
     // 0.02 px per tick: beats are too close to show, and every 2nd bar line is drawn
     expect(snapTick(3000, PPQ, [[0, 4, 4]], 0.02)).toBe(3840);
+    // A whole long song in view: lines are many bars apart, and it still lands on one
+    const tick = snapTick(37673, 384, [[0, 2, 2]], 0.003);
+    expect(tick % 1536).toBe(0);
+    expect(Math.abs(tick - 37673)).toBeLessThan(200 / 0.003);
   });
 });
 

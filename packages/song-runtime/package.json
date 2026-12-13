@@ -5,14 +5,20 @@
   "author": "Gordon Larrigan",
   "license": "MIT",
   "type": "module",
-  "main": "dist/song-runtime.js",
+  "main": "dist/song-runtime.cjs",
   "module": "dist/song-runtime.js",
-  "types": "dist/index.d.ts",
+  "types": "dist/types/index.d.ts",
   "exports": {
     ".": {
       "source": "./src/index.ts",
-      "types": "./dist/index.d.ts",
-      "import": "./dist/song-runtime.js"
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/song-runtime.js"
+      },
+      "require": {
+        "types": "./dist/types-cjs/index.d.ts",
+        "default": "./dist/song-runtime.cjs"
+      }
     }
   },
   "files": [
@@ -20,6 +26,6 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.build.json"
+    "build": "vite build && tsc -p tsconfig.build.json && node scripts/finish-types.mjs"
   }
 }

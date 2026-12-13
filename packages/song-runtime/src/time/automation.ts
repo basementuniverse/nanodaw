@@ -1,3 +1,4 @@
+import { holdAt } from '../util/math';
 import type { AutoPoint, Tick } from '../format/types';
 
 /** The value of a lane at a tick. Before the first point it holds the first value; after the last, the last */
@@ -43,7 +44,7 @@ export class LaneScheduler {
     const value = valueAt(this.points, tick);
     this.last = value;
     for (const p of this.params) {
-      p.cancelAndHoldAtTime(time);
+      holdAt(p, time);
       p.setValueAtTime(value, time);
     }
     this.index = this.points.findIndex(p => p[0] > tick);
@@ -52,7 +53,7 @@ export class LaneScheduler {
 
   /** Stop following the lane at a time, holding the value there */
   public hold(time: number) {
-    for (const p of this.params) p.cancelAndHoldAtTime(time);
+    for (const p of this.params) holdAt(p, time);
   }
 
   public advance(untilTick: Tick) {

@@ -13,6 +13,7 @@
     "typecheck": "tsc -p packages/song-runtime && tsc -p packages/song-tools && tsc -p packages/daw",
     "convert": "tsx --conditions=source packages/song-tools/src/cli/convert.ts",
     "render": "tsx --conditions=source packages/song-tools/src/cli/render.ts",
+    "export": "tsx --conditions=source packages/song-tools/src/cli/export.ts",
     "playground": "vite packages/song-runtime/playground"
   },
   "devDependencies": {

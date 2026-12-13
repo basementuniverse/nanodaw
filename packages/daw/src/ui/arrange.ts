@@ -10,7 +10,9 @@ import { Canvas, el } from './dom';
 import { showError } from './dialogs';
 import { editMenuEntries } from './edit-menu';
 import { icon } from './icons';
-import { dropdown } from './menu';
+import { inlineInput } from './inline-input';
+import { LAYERS, LayerPreview } from './layers';
+import { contextMenu, dropdown } from './menu';
 import { bindParam } from './param-menu';
 import { createRuler } from './ruler';
 import { theme } from './theme';
@@ -190,7 +192,7 @@ export function createArrange(store: Store, engine: Engine) {
     el(
       'div',
       { class: 'arrange-head' },
-      el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, editMenu, fit),
+      el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, editMenu, new LayerPreview(store, engine).element, fit),
       ruler.element,
     ),
     el('div', { class: 'arrange-body' }, list, lanesWrap),
@@ -226,7 +228,7 @@ class TrackRow {
   public readonly element: HTMLElement;
   private readonly name: HTMLElement;
   private readonly patch: HTMLSelectElement;
-  private readonly layer: HTMLElement;
+  private readonly layer: HTMLButtonElement;
   private readonly mute: HTMLButtonElement;
   private readonly solo: HTMLButtonElement;
   private readonly gain: Fader;
@@ -246,7 +248,11 @@ class TrackRow {
     this.name.addEventListener('dblclick', () => this.rename());
     this.patch = el('select', { class: 'track-patch', title: 'Patch' });
     this.patch.addEventListener('change', () => edit('Change patch', { patch: this.patch.value }));
-    this.layer = el('span', { class: 'track-layer', title: 'Layer: the game fades layers in and out' });
+    this.layer = el('button', {
+      class: 'track-layer',
+      title: 'Layer: a game fades layers in and out (click to change)',
+      on: { click: e => this.pickLayer(e.currentTarget as HTMLElement) },
+    });
     this.mute = el('button', { class: 'toggle mute', text: 'M', title: 'Mute (M)', on: { click: () => this.toggleMute() } });
     this.solo = el('button', { class: 'toggle solo', text: 'S', title: 'Solo (S); Ctrl+click to solo only this', on: { click: e => this.toggleSolo(e.ctrlKey || e.metaKey) } });
     this.gain = new Fader({
@@ -299,8 +305,9 @@ class TrackRow {
       this.patch.replaceChildren(...Object.keys(song.patches).map(p => el('option', { text: p, attrs: { value: p } })));
     }
     this.patch.value = track.patch;
-    this.layer.textContent = track.layer ?? '';
-    this.layer.hidden = !track.layer;
+    this.layer.textContent = track.layer ?? '+ layer';
+    this.layer.title = `${track.layer ? `Layer: ${track.layer}` : 'No layer'}. A game fades layers in and out (click to change)`;
+    this.layer.classList.toggle('none', !track.layer);
     this.mute.classList.toggle('on', !!track.mute);
     this.solo.classList.toggle('on', view.solo.includes(this.id));
     this.gain.set(track.gain ?? 1);
@@ -319,6 +326,28 @@ class TrackRow {
     const { solo } = this.store.view;
     const on = solo.includes(this.id);
     this.store.setView({ solo: exclusive ? (on && solo.length === 1 ? [] : [this.id]) : on ? solo.filter(s => s !== this.id) : [...solo, this.id] });
+  }
+
+  private pickLayer(anchor: HTMLElement) {
+    const { song } = this.store;
+    const track = song.tracks.find(t => t.id === this.id);
+    if (!track) return;
+    const set = (layer: string | undefined) =>
+      this.store.edit(layer ? `Layer: ${layer}` : 'No layer', s => updateTrack(s, this.id, { layer }));
+    const used = song.tracks.map(t => t.layer).filter((l): l is string => !!l);
+    const layers = [...new Set([...LAYERS, ...used])];
+    const rect = anchor.getBoundingClientRect();
+    contextMenu(
+      rect.left,
+      rect.bottom + 2,
+      [
+        { heading: 'Layer (a game fades layers in and out)' },
+        ...layers.map(layer => ({ label: layer === track.layer ? `✓ ${layer}` : layer, run: () => set(layer) })),
+        { label: 'New layer…', run: () => inlineInput({ x: rect.left, y: rect.top - 2, width: 110, value: '', onCommit: name => set(name.toLowerCase()) }) },
+        ...(track.layer ? [{ label: 'No layer', run: () => set(undefined) }] : []),
+      ],
+      e => showError('Couldn’t do that', e),
+    );
   }
 
   private rename() {

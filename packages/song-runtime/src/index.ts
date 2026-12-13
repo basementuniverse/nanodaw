@@ -1,12 +1,12 @@
 // @basementuniverse/song-runtime: plays song files with Web Audio.
 
-export type * from './format/types';
-export { SONG_VERSION } from './format/types';
+// Every format type, and SONG_VERSION
+export * from './format/types';
 export { validateSong, type Problem, type Validation } from './format/validate';
 export { migrateSong, parseSong, SongError } from './format/migrate';
 export { stringifySong } from './format/stringify';
 export { noteValueToBeats, beatsToNoteValue, isNoteValue } from './format/note-value';
-export { TempoMap, barBeatAt, barToTick } from './time/tempo-map';
+export { TempoMap, barBeatAt, barToTick, nextBoundary } from './time/tempo-map';
 export { valueAt } from './time/automation';
 export { SongPlayer, type SongPlayerOptions } from './engine/SongPlayer';
 export { songEnd } from './engine/scheduler';

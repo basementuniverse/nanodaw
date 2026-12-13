@@ -85,9 +85,14 @@ export function isBlackKey(key: number): boolean {
 
 /** Snap a tick to the nearest grid step (beats or bars, by zoom) */
 export function snapTick(tick: Tick, ppq: number, meter: MeterPoint[], pxPerTick: number): Tick {
-  const lines = gridLines(ppq, meter, Math.max(0, tick - ppq * 16), tick + ppq * 16, pxPerTick, 12).filter(l => l.level < 2);
-  let best = tick;
-  let distance = Infinity;
+  // Zoomed out, lines can be many bars apart: look at least 200 px either side
+  const reach = Math.max(ppq * 16, 200 / pxPerTick);
+  const lines = gridLines(ppq, meter, Math.max(0, tick - reach), tick + reach, pxPerTick, 12).filter(l => l.level < 2);
+  // With no line in reach, the nearest bar line
+  const before = barStart(ppq, meter, tick);
+  const after = barStart(ppq, meter, tick, 'after');
+  let best = tick - before <= after - tick ? before : after;
+  let distance = lines.length ? Infinity : 0;
   for (const l of lines) {
     const d = Math.abs(l.tick - tick);
     if (d < distance) {

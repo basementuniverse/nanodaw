@@ -227,6 +227,56 @@ describe('SongPlayer (live)', () => {
     await ctx.close();
   });
 
+  it('jumps to a marker on the next bar line, beat or marker, without a gap', async () => {
+    const ctx = new AudioContext();
+    await ctx.resume();
+    while (ctx.currentTime < 0.05) await new Promise(r => setTimeout(r, 20));
+    // 240 bpm in 4/4 at 96 ppq: a beat is 0.25 s, a bar (384 ticks) 1 s
+    const notes: Song['tracks'][0]['notes'] = Array.from({ length: 16 }, (_, i) => [i * 96, 96, 60 + (i % 8), 100]);
+    const song = smallSong({
+      tempo: [[0, 240]],
+      automation: {},
+      markers: [{ tick: 0, name: 'A' }, { tick: 768, name: 'B' }, { tick: 1152, name: 'C' }],
+      tracks: [{ ...smallSong().tracks[0], notes }],
+    });
+    const player = new SongPlayer(ctx);
+    player.load(song);
+    expect(player.markers.map(m => m.name)).toEqual(['A', 'B', 'C']);
+    expect(player.markerTick('C')).toBe(1152);
+    expect(player.jump('B')).toBeNull(); // Not playing yet
+
+    const windows: [number, number, number][] = [];
+    player.onSchedule = (from, to, timeOf) => windows.push([from, to, timeOf(from)]);
+    player.play();
+    const start = player.startTime;
+    await new Promise(r => setTimeout(r, 200));
+    expect(player.jump('nowhere')).toBeNull();
+    // To B, at the end of bar 1 (tick 384, 1 s in)
+    const when = player.jump('B')!;
+    expect(when).toBeCloseTo(start + 1, 3);
+    await new Promise(r => setTimeout(r, (when - ctx.currentTime) * 1000 + 300));
+    expect(player.position).toBeGreaterThan(768);
+    expect(player.position).toBeLessThan(1152);
+    // Scheduling ran up to 384, then carried on from 768 at that very time: no gap, no overlap
+    const before = windows.filter(w => w[0] < 384);
+    const after = windows.find(w => w[0] === 768)!;
+    expect(Math.max(...before.map(w => w[1]))).toBe(384);
+    expect(after[2]).toBeCloseTo(when, 6);
+
+    // A beat away, back to A; a later call replaces it, and cancelling keeps playing straight on
+    const position = player.position;
+    const beat = player.jump('A', { at: 'beat' })!;
+    expect(beat - ctx.currentTime).toBeLessThan(0.25 + 0.25);
+    const atMarker = player.jump('A', { at: 'marker' })!;
+    // The next marker after B is C, at 1152
+    expect(atMarker).toBeGreaterThan(beat);
+    player.cancelJump();
+    await new Promise(r => setTimeout(r, 400));
+    expect(player.position).toBeGreaterThan(position);
+    player.dispose();
+    await ctx.close();
+  });
+
   it('applies edits live, and rebuilds only when it must', async () => {
     const ctx = new AudioContext();
     await ctx.resume();

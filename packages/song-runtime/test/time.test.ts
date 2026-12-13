@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AutoPoint } from '../src/format/types';
 import { LaneScheduler, valueAt } from '../src/time/automation';
-import { barBeatAt, barToTick, TempoMap } from '../src/time/tempo-map';
+import { barBeatAt, barToTick, nextBoundary, TempoMap } from '../src/time/tempo-map';
 
 describe('TempoMap', () => {
   it('converts at a steady tempo', () => {
@@ -101,5 +101,20 @@ describe('automation', () => {
     expect(calls).toEqual(['hold 5', 'set 10 @5']);
     s.advance(150);
     expect(calls.slice(2)).toEqual(['lin 20 @6']);
+  });
+});
+
+describe('nextBoundary', () => {
+  it('finds the next bar line or beat, through meter changes', () => {
+    // 4/4 for two bars, then 3/8
+    const meter: [number, number, number][] = [[0, 4, 4], [768, 3, 8]];
+    expect(nextBoundary(0, 'bar', 96, meter)).toBe(0);
+    expect(nextBoundary(1, 'bar', 96, meter)).toBe(384);
+    expect(nextBoundary(500, 'bar', 96, meter)).toBe(768);
+    expect(nextBoundary(769, 'bar', 96, meter)).toBe(768 + 144);
+    expect(nextBoundary(100, 'beat', 96, meter)).toBe(192);
+    expect(nextBoundary(192, 'beat', 96, meter)).toBe(192);
+    // Eighth-note beats in 3/8
+    expect(nextBoundary(770, 'beat', 96, meter)).toBe(816);
   });
 });

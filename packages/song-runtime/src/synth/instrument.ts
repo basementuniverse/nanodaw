@@ -1,6 +1,6 @@
 import type { Lfo, LfoName, LfoTarget, Patch, Rate } from '../format/types';
 import type { ParamRegistry } from '../engine/params';
-import { midiToHz } from '../util/math';
+import { holdAt, midiToHz } from '../util/math';
 import { hash, stream } from '../util/random';
 import { fm, OPS } from './fm';
 import { constant, gain, keep, lfoSource } from './sources';
@@ -264,6 +264,11 @@ export class Instrument {
     voice.stopAt(time + Math.max(0.02, voice.tail * 2) + 0.05);
   }
 
+  /** Release every voice still held at a time, as if its note ended there (a jump to another section) */
+  public releaseAll(time: number) {
+    for (const voice of this.voices) if (voice.end > time && voice.stopTime > time) this.noteOff(voice, time);
+  }
+
   /** Silence every voice quickly, from a time (stop, seek) */
   public allOff(time: number) {
     for (const voice of this.voices) if (voice.stopTime > time) this.kill(voice, time);
@@ -271,7 +276,7 @@ export class Instrument {
   }
 
   private kill(voice: Voice, time: number) {
-    voice.vca.gain.cancelAndHoldAtTime(time);
+    holdAt(voice.vca.gain, time);
     voice.vca.gain.setTargetAtTime(0, time, STEAL_FADE);
     voice.end = Math.min(voice.end, time);
     voice.stopAt(time + STEAL_FADE * 8);
@@ -289,7 +294,7 @@ export class Instrument {
     for (const { param, value } of voice.scaled) to(param, value(hz));
     // Cancel the releases, and settle back to sustain
     for (const e of voice.envs) {
-      e.param.cancelAndHoldAtTime(time);
+      holdAt(e.param, time);
       e.param.setTargetAtTime(e.base + e.peak * e.env.sustain, time, Math.max(0.005, e.env.decay / 3));
     }
     voice.key = key;

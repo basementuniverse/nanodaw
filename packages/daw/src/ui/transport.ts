@@ -10,7 +10,8 @@ import { bindParam } from './param-menu';
 import { el } from './dom';
 import { icon } from './icons';
 import { dropdown, type MenuEntry } from './menu';
-import { showError } from './dialogs';
+import { showError, toast } from './dialogs';
+import { exportSongForGame, exportWav } from '../state/export';
 import { importMidi } from './import-dialog';
 
 /** Ask before throwing away unsaved changes */
@@ -51,6 +52,14 @@ export function createTransport(store: Store, engine: Engine, recorder: Recorder
     item('Save', 'Ctrl+S', () => saveSong(store)),
     item('Save as…', 'Ctrl+Shift+S', () => saveSong(store, { as: true })),
     item('Download a copy', '', () => downloadSong(store)),
+    item('Export for the game…', '', async () => {
+      const done = await exportSongForGame(store);
+      if (done) toast(done);
+    }),
+    item('Export WAV…', '', async () => {
+      const done = await exportWav(store, () => toast('Rendering…'));
+      if (done) toast(done);
+    }),
     item('Import MIDI…', '', async () => {
       const file = await pickFile('.mid,.midi,.kar,.rmi,audio/midi');
       if (file) await importMidi(store, file, () => confirmDiscard(store));

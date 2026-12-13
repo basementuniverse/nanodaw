@@ -1,3 +1,4 @@
+import { holdAt } from '../util/math';
 import type { Song, Tick } from '../format/types';
 import type { BuiltSong } from '../graph/build';
 import { LaneScheduler } from '../time/automation';
@@ -37,6 +38,8 @@ export class Scheduler {
   private lanes = new Map<string, LaneScheduler>();
   private synced: { entry: ParamEntry; last: number }[] = [];
   private loop: [Tick, Tick] | null = null;
+  /** A queued jump: when the song reaches `at`, it carries on from `to` */
+  private jump: { at: Tick; to: Tick } | null = null;
   private end: Tick;
   public finished = false;
   /** Tracks not to schedule (muted) */
@@ -86,6 +89,32 @@ export class Scheduler {
     if (this.pass) this.pass.endTick = this.passEnd(this.scheduledTo);
   }
 
+  /**
+   * The earliest tick a change can still land on: everything before it is
+   * already scheduled. Null when not playing.
+   */
+  public get scheduledTick(): Tick | null {
+    return this.pass && !this.finished ? this.scheduledTo : null;
+  }
+
+  /**
+   * When playing reaches `at` (no earlier than `scheduledTick`), carry on
+   * from `to`, seamlessly, as a loop does. It replaces any jump already
+   * queued; if the loop or the song ends first, the jump happens there
+   * instead. Returns the context time of the jump.
+   */
+  public queueJump(at: Tick, to: Tick): number | null {
+    if (!this.pass || this.finished) return null;
+    this.jump = { at: Math.max(at, this.scheduledTo), to };
+    this.pass.endTick = this.passEnd(this.scheduledTo);
+    return this.timeOf(this.pass.endTick);
+  }
+
+  public cancelJump() {
+    this.jump = null;
+    if (this.pass) this.pass.endTick = this.passEnd(this.scheduledTo);
+  }
+
   /** Change where the song ends (the notes changed) */
   public setEnd(end: Tick) {
     this.end = end;
@@ -132,7 +161,8 @@ export class Scheduler {
   }
 
   private passEnd(tick: Tick): Tick {
-    return this.loop && tick < this.loop[1] ? this.loop[1] : this.end;
+    const end = this.loop && tick < this.loop[1] ? this.loop[1] : this.end;
+    return this.jump && this.jump.at >= tick ? Math.min(end, this.jump.at) : end;
   }
 
   private begin(tick: Tick, time: number) {
@@ -144,7 +174,7 @@ export class Scheduler {
     for (const s of this.synced) {
       const value = this.resolve(s.entry, tick);
       for (const p of s.entry.params) {
-        p.cancelAndHoldAtTime(time);
+        holdAt(p, time);
         p.setValueAtTime(value, time);
       }
       s.last = value;
@@ -166,7 +196,15 @@ export class Scheduler {
       this.window(this.scheduledTo, until);
       this.scheduledTo = until;
       if (until < pass.endTick) return;
-      if (this.loop && pass.endTick === this.loop[1]) this.begin(this.loop[0], this.timeOf(pass.endTick));
+      if (this.jump) {
+        // The jump replaces whatever ends this pass: the loop wrap or the song's end
+        const { to } = this.jump;
+        const time = this.timeOf(pass.endTick);
+        this.jump = null;
+        // Notes held across the jump (scheduled before it was queued) end there
+        for (const t of this.built.tracks) t.instrument.releaseAll(time);
+        this.begin(to, time);
+      } else if (this.loop && pass.endTick === this.loop[1]) this.begin(this.loop[0], this.timeOf(pass.endTick));
       else {
         this.finished = true;
         return;
@@ -224,6 +262,7 @@ export class Scheduler {
     for (const lane of this.lanes.values()) lane.hold(time);
     this.pass = null;
     this.history = [];
+    this.jump = null;
     this.finished = true;
   }
 }

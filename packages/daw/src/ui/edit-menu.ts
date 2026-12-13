@@ -1,5 +1,6 @@
 import { barBeatAt, songEnd, type Song, type Tick, type Track } from '@basementuniverse/song-runtime';
 import { deleteTrack } from '../state/edits';
+import { addMarker } from '../state/marker-edits';
 import type { Store } from '../state/store';
 import { clearNotes, deleteTime, duplicateTime, flattenTempo, insertTime, keepTime, setSongEnd, setSongLoop } from '../state/time-edits';
 import { formatPosition } from '../view/grid';
@@ -106,6 +107,12 @@ export function editMenuEntries(store: Store): MenuEntry[] {
     const natural = songEnd(open);
     if (natural !== song.end) entries.push({ label: 'End after the last note', run: () => store.edit('Clear the song end', s => setSongEnd(s, null)) });
   }
+  const cursor = store.view.cursor;
+  entries.push({
+    label: `Add a marker at ${formatPosition(cursor, song.ppq, song.meter)}`,
+    title: 'Name a place a game can jump to (right-click the ruler for more; double-click a marker to rename it)',
+    run: () => store.edit('Add marker', s => addMarker(s, cursor).song),
+  });
   if (song.tempo.length > 1) {
     const bpm = Math.round(song.tempo[0][1]);
     entries.push({

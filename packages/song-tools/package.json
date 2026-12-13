@@ -7,6 +7,8 @@
     "@basementuniverse/song-runtime": "*"
   },
   "exports": {
-    "./starter-patches": "./src/starter-patches.ts"
+    "./starter-patches": "./src/starter-patches.ts",
+    "./export": "./src/export.ts",
+    "./wav": "./src/wav.ts"
   }
 }

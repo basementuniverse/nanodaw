@@ -2,14 +2,14 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-Phases 1 to 8 are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, and FM and wavetable synths. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
+All nine phases are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, FM and wavetable synths, and export to the game (layers and markers for reactive music). The Portal game (`../portal-game`) plays its music with the runtime. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
 
 ## Packages
 
 | Package | What it is |
 | --- | --- |
 | [`packages/song-runtime`](packages/song-runtime) | `@basementuniverse/song-runtime`. It loads a song file and plays it with Web Audio, live or offline. It has no dependencies and is about 17 KB minified and gzipped. Games install this. |
-| [`packages/song-tools`](packages/song-tools) | Private Node tools: the converter from the Portal game's music and the WAV renderer. |
+| [`packages/song-tools`](packages/song-tools) | Private tools: the game export, the converter from the Portal game's old scores, and the WAV renderer. |
 | [`packages/daw`](packages/daw) | `@basementuniverse/mini-daw`, the DAW: a Vite app in plain TypeScript. |
 
 ## Commands
@@ -20,7 +20,8 @@ npm test                 # unit tests in Node, audio tests in your installed Chr
 npm run typecheck
 npm run daw              # http://localhost:5181: the DAW
 npm run build            # builds packages/song-runtime/dist and packages/daw/dist
-npm run convert          # the Portal game's four pieces → songs/*.song.json
+npm run export -- songs/*.song.json --out ../portal-game/web/music   # songs as a game ships them
+npm run convert          # the Portal game's old scores (resources/audio/scores) → songs/*.song.json
 npm run render -- songs/brandenburg-6-allegro.song.json   # → out/brandenburg-6-allegro.wav
 npm run playground       # http://localhost:5180: play songs live, mute tracks, fade layers, play notes from the keyboard
 ```
@@ -38,7 +39,10 @@ It prints the peak, the RMS, the loudest 400 ms and the largest sample-to-sample
 
 Open it with `npm run daw`. It starts with your last session, or with Brandenburg 6.
 
-- **Song menu:** new, open, save, save as, download a copy, import MIDI, and the demo songs from `songs/`. In Chrome, Save writes back to the file you opened, and it still knows that file after a reload. You can also drop a `.song.json` or a MIDI file anywhere on the window. The open song is kept in the browser as you work, so a reload loses nothing.
+- **Song menu:** new, open, save, save as, download a copy, export, import MIDI, and the demo songs from `songs/`. In Chrome, Save writes back to the file you opened, and it still knows that file after a reload. You can also drop a `.song.json` or a MIDI file anywhere on the window. The open song is kept in the browser as you work, so a reload loses nothing.
+- **Export:**
+  - **Export for the game** checks the song, then saves it compactly, without the DAW's own state (node positions) or patches no track plays, as `<title>.song.json`. Chrome remembers the folder (the game's `web/music`) separately from where you save songs. It says how big the file is, and gzipped. Markers, layers and muted tracks stay: they're the game's to use.
+  - **Export WAV** renders the whole song (48 kHz, 24-bit, with a 4 s tail), as the game would play it: mutes count, the DAW's solo doesn't.
 - **MIDI import** (`.mid`, `.midi`, `.kar` and `.rmi`): a dialog lists the file's parts, one per track and channel, with each part's instrument, range and note count.
   - Untick parts to leave them out, rename them, and pick each one's patch. It suggests patches from the instrument and the range: low parts get bass, harps and guitars get pluck, organs organ, choirs choir, electric pianos epiano, and so on. Drum parts start unticked, since there's no drum voice yet.
   - **Into:** a new song (with its own title), or this song from a bar you choose. Parts added to this song can use its patches, and they're routed like its first track.
@@ -52,6 +56,8 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - tempo: changing it scales the whole tempo map;
   - master level, with a peak meter.
 - **Tracks:** each row has the name (double-click to rename), patch, layer, mute, solo, level and pan. Ctrl+click S solos only that track; Alt+click the colour bar to hear the patch.
+- **Layers:** a game fades a song's layers (stems) in and out with `player.setLayer`, so each track can belong to one: click the tag under its name to choose melody, counter, harmony, bass, pad, drums or a new one (hover a track to see "+ layer" on one without). **Layers** in the arrangement's corner has a slider per layer, to hear what a game will do. It's a preview: the levels aren't saved, and the button lights up while a layer is down.
+- **Markers** name places a game can jump to (`player.jump('Theme')`), such as the start of a section. Right-click a ruler to add one (or Edit → Add a marker at the cursor); a new one asks for its name. Drag a marker to move it (it snaps to the grid), double-click it to rename it, and right-click it to play from it or delete it. Names stay unique.
 - **Arrangement:** every track's notes along the timeline. Click a row to select the track; double-click to look at that place in the piano roll.
 - **Edit menu** (in the arrangement's corner): edits on the bars between the loop locators, so drag in a ruler to choose them first.
   - **Delete** the bars and close the gap, **insert** that many empty bars, **duplicate** them (Ctrl+D; the locators move onto the copy), or **keep only** them.
@@ -150,8 +156,16 @@ const player = new SongPlayer(new AudioContext());
 player.load(await (await fetch('music/brandenburg-6-allegro.song.json')).json());
 player.play();
 player.setLayer('melody', 0, { fade: 4 });   // fade a stem out, for reactive music
+player.jump('Theme');                         // move to a marker on the next bar line
 player.onEnd = () => { /* next piece */ };
 ```
+
+Reactive music:
+- `player.setLayer(layer, level, { fade })` fades every track in a layer.
+- `player.jump(marker or tick, { at })` moves to a marker without a gap, when the music reaches the next bar line (the default), the next beat (`'beat'`), the next marker (`'marker'`), a tick, or as soon as it can (`'now'`). It returns the context time of the jump; a later call replaces it, and `cancelJump()` forgets it. Notes held across the jump end there.
+- `player.markers` lists the markers and `player.markerTick(name)` finds one; `nextBoundary(tick, 'bar' | 'beat', ppq, meter)` is the next bar line or beat.
+
+Installing it: the package has an ESM build and a CommonJS one, each with its own typings, so it works with bundlers, with TypeScript's `"moduleResolution": "node16"` or `"nodenext"`, and in a game that compiles to CommonJS (the Portal game does). Until it's on npm, a game installs it from this folder: `npm install ../minidaw/packages/song-runtime` (rebuild it with `npm run build` after changing it). In Firefox, which has no `AudioParam.cancelAndHoldAtTime`, a ramp interrupted mid-way jumps to its end.
 
 Other entry points:
 - `renderSong(song, options)` renders to an `AudioBuffer` in an `OfflineAudioContext`.
@@ -203,4 +217,7 @@ Other entry points:
 - **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. When not recording, moving a knob changes the song's value; if the value has an automation lane, the lane still sets it during playback.
 - **Recording:** a take replaces nothing: there's no replace mode, so to redo a part, undo the take (or delete the notes) and record again. Knob moves are thinned to about one point per 64th note. A knob's lane while it's recorded is written by the DAW a frame at a time, so its points can be up to a frame (about 17 ms) late.
 - **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
+- **Export:** there's no MIDI export. The game export and WAV export use Chrome's save picker; elsewhere they download. A WAV render takes a while for a long song, with no progress bar: about a sixth of the song’s length (Brandenburg 6, five and a half minutes, takes about a minute; see CPU below).
+- **Jumps:** `jump` lands no sooner than what's already scheduled (about 0.2 s ahead), so `'now'` isn't instant. Jumping restarts automation lanes and tempo-synced values from the new place, as a seek does; reverb and delay tails carry over.
+- **Layers in the DAW:** the Layers preview is the DAW's own state, so a rebuild keeps it, but it isn't saved and opening another song resets it.
 - **graph-builder:** version 1.7's ESM build exports only the `GraphBuilder` class, not the enums its types declare (`PortType`, `PortSide` and so on). The DAW uses their string values instead. Only one graph-builder can run on a page, because of how its input manager works.

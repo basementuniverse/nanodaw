@@ -4,7 +4,7 @@
 //   npm run convert -- brandenburg-6-allegro just one
 //   npm run convert -- --music <dir> --out <dir>
 //
-// Reads <music>/<id>.json (default ../portal-game/web/music) and the
+// Reads <music>/<id>.json (default ../portal-game/resources/audio/scores) and the
 // arrangements in packages/song-tools/fixtures, and writes
 // <out>/<id>.song.json (default songs/).
 
@@ -35,7 +35,7 @@ const EXTRAS: Record<string, ConvertOptions> = {
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    music: { type: 'string', default: '../portal-game/web/music' },
+    music: { type: 'string', default: '../portal-game/resources/audio/scores' },
     out: { type: 'string', default: 'songs' },
   },
 });
