@@ -10,6 +10,7 @@ export { TempoMap, barBeatAt, barToTick, nextBoundary } from './time/tempo-map';
 export { valueAt } from './time/automation';
 export { SongPlayer, type SongPlayerOptions } from './engine/SongPlayer';
 export { songEnd } from './engine/scheduler';
+export { arpeggiate, ArpPicker, ARP_MODES, ARP_RHYTHMS, DEFAULT_ARP, arpStepTicks, arpRhythm, arpFirstStep, arpNoteLength, arpAccent, type ArpHeld, type ArpPick } from './engine/arp';
 export { liveValues, livePaths, usedPatches } from './engine/paths';
 export { zonePlays } from './synth/stack';
 export { renderSong, type RenderOptions } from './engine/render';

@@ -136,7 +136,12 @@ code as live playback.
 - `stringifySong(song)` writes song JSON that's easy to read and diff.
 - `player.update(song)` applies an edited song while it plays.
 - `player.noteOn(trackId, key, velocity)` and `noteOff(trackId, key)` play
-  a track's instrument live.
+  a track's instrument live; `playNote(trackId, key, velocity, time, end)`
+  and `stopNote(note)` play one at a context time, for live input with its
+  own clock.
+- `arpeggiate(notes, arp, ppq)`: a track's notes through its arpeggiator
+  (`Track.arp`), as the player plays them. `ArpPicker`, `ARP_RHYTHMS` and
+  the other `arp*` helpers are the step logic, for live input.
 - All of the format's types (`Song`, `Track`, `Patch`, `StackPatch`,
   `Macro`, `FxNode` and so on) and `SONG_VERSION`.
 - `livePaths(song)` and `liveValues(song)`: every value that can move while

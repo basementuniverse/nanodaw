@@ -10,6 +10,7 @@ import { createPatchEditor } from './patch-editor';
 import { createPianoRoll } from './piano-roll';
 import { createAutomation } from './automation';
 import { createMacroStrip } from './macro-strip';
+import { arpOf, createArpStrip, toggleArp } from './arp-strip';
 import { createRouting } from './routing';
 
 /** The bottom panel: piano roll, patch and routing, as tabs, with a draggable top edge */
@@ -19,6 +20,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
   const routing = createRouting(store, e => showError('Couldn’t do that', e));
   const automation = createAutomation(store, engine, e => showError('Couldn’t do that', e));
   const macros = createMacroStrip(store);
+  const arpStrip = createArpStrip(store);
 
   const tab = (id: View['dock'], label: string) =>
     el('button', { class: 'tab', text: label, data: { tab: id }, on: { click: () => store.setView({ dock: id }) } });
@@ -36,6 +38,12 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     on: { click: () => live.setKeyboard(!live.keyboard) },
   });
   const midi = el('button', { class: 'tool text live', on: { click: () => void live.connectMidi(true) } });
+  const arp = el('button', {
+    class: 'tool text live',
+    text: 'Arp',
+    title: 'Arpeggiator: the selected track plays the keys held as a pattern, or as repeated chords (live, and as the song plays)',
+    on: { click: () => toggleArp(store) },
+  });
   function renderLive() {
     keyboard.classList.toggle('on', live.keyboard);
     keyboard.textContent = live.keyboard ? `Keys ${keyName(live.base)} · vel ${live.velocity}` : 'Keys';
@@ -73,8 +81,9 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     'section',
     { class: 'dock' },
     handle,
-    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), piano.tools, ghosts, keyboard, midi),
+    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), piano.tools, ghosts, arp, keyboard, midi),
     macros.element,
+    arpStrip.element,
     pianoPane,
     patchPane,
     routingPane,
@@ -105,6 +114,9 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     ghosts.hidden = view.dock !== 'piano';
     piano.tools.hidden = view.dock !== 'piano';
     ghosts.classList.toggle('on', view.ghosts);
+    const trackArp = arpOf(song, view.selected);
+    arp.classList.toggle('on', !!trackArp && !trackArp.bypass);
+    arp.disabled = !track;
   }
   store.subscribe(render);
   render();

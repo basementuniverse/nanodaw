@@ -63,7 +63,7 @@ export class LiveInput {
     if (!track || key < 0 || key > 127) return;
     this.noteOff(source, time);
     this.held.set(source, { track, key });
-    this.engine.noteOn(track, key, velocity);
+    this.engine.liveOn(track, key, velocity, time);
     this.onNote?.(track, key, velocity, time);
   }
 
@@ -71,7 +71,7 @@ export class LiveInput {
     const note = this.held.get(source);
     if (!note) return;
     this.held.delete(source);
-    this.engine.noteOff(note.track, note.key);
+    this.engine.liveOff(note.track, note.key);
     this.onNote?.(note.track, note.key, 0, time);
   }
 

@@ -1,6 +1,7 @@
 import { SongPlayer, songEnd, SongError, TempoMap, type Tick } from '@basementuniverse/song-runtime';
 import type { Change, Store } from '../state/store';
 import { beatTicks, countInBeats, meterAt } from '../view/beats';
+import { LiveArp } from './live-arp';
 import { Metronome } from './metronome';
 
 export interface Levels {
@@ -34,7 +35,11 @@ export class Engine {
   /** Layers turned down in the Layers preview (not part of the song); missing means full */
   public readonly layerLevels = new Map<string, number>();
 
+  /** Live input through tracks' arpeggiators */
+  public readonly arp: LiveArp;
+
   public constructor(private readonly store: Store) {
+    this.arp = new LiveArp(store, this);
     store.subscribe(changes => this.sync(changes));
   }
 
@@ -99,6 +104,7 @@ export class Engine {
     if (changes.has('file')) {
       // A different song: start again from the top, every layer up
       this.player.stop();
+      this.arp.releaseAll();
       this.layerLevels.clear();
       this.reload();
       this.changed();
@@ -231,13 +237,33 @@ export class Engine {
   public noteOn(trackId: string, key: number, velocity = 100) {
     const player = this.start();
     if (!this.error) player.noteOn(trackId, key, velocity);
-    this.held.set(key, (this.held.get(key) ?? 0) + 1);
-    this.heldChanged();
+    this.hold(key, 1);
   }
 
   public noteOff(trackId: string, key: number) {
     if (!this.error) this.player?.noteOff(trackId, key);
-    const count = (this.held.get(key) ?? 0) - 1;
+    this.hold(key, -1);
+  }
+
+  /**
+   * A key played live (computer keyboard, MIDI) at `time`, a
+   * performance.now() time: through the track's arpeggiator if it has one
+   */
+  public liveOn(trackId: string, key: number, velocity: number, time: number) {
+    if (!this.arp.arpOf(trackId)) return this.noteOn(trackId, key, velocity);
+    this.start();
+    if (!this.error) this.arp.press(trackId, key, velocity, time);
+    this.hold(key, 1);
+  }
+
+  public liveOff(trackId: string, key: number) {
+    if (!this.arp.holds(trackId, key)) return this.noteOff(trackId, key);
+    this.arp.release(trackId, key);
+    this.hold(key, -1);
+  }
+
+  private hold(key: number, change: 1 | -1) {
+    const count = (this.held.get(key) ?? 0) + change;
     if (count > 0) this.held.set(key, count);
     else this.held.delete(key);
     this.heldChanged();

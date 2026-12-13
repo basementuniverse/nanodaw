@@ -24,6 +24,7 @@ const LFO_TARGETS = [
 const PATCH_TYPES = ['subtractive', 'fm', 'wavetable', 'stack'];
 const OP_WAVES = ['sine', 'triangle', 'saw', 'square'];
 const FILTERS = ['lowpass', 'highpass', 'bandpass'];
+const ARP_MODES = ['up', 'down', 'updown', 'downup', 'played', 'random', 'chord'];
 const FX = ['bus', 'delay', 'reverb', 'chorus', 'filter', 'eq', 'drive', 'compressor', 'phaser'];
 
 const isObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -261,6 +262,22 @@ export function validateSong(input: unknown): Validation {
     if (typeof track.patch !== 'string' || !(track.patch in patches)) error(`${at}.patch`, `No patch called ${JSON.stringify(track.patch)}`);
     optionalNumber(`${at}.gain`, track.gain, 0);
     optionalNumber(`${at}.pan`, track.pan, -1, 1);
+    if (track.arp !== undefined) {
+      const arp = track.arp;
+      if (!isObject(arp)) error(`${at}.arp`, 'Must be an object');
+      else {
+        if (!ARP_MODES.includes(arp.mode)) error(`${at}.arp.mode`, `Must be one of ${ARP_MODES.join(', ')}`);
+        if (!isNoteValue(arp.rate)) error(`${at}.arp.rate`, 'Must be a note value such as "1/16"');
+        if (arp.steps !== undefined && (typeof arp.steps !== 'string' || !/^[xX_-]{1,64}$/.test(arp.steps))) {
+          error(`${at}.arp.steps`, 'Must be 1 to 64 of x, X, - and _');
+        }
+        optionalNumber(`${at}.arp.gate`, arp.gate, 0.05, 1);
+        if (arp.octaves !== undefined && (!Number.isInteger(arp.octaves) || arp.octaves < 1 || arp.octaves > 4)) {
+          error(`${at}.arp.octaves`, 'Must be a whole number from 1 to 4');
+        }
+        if (arp.bypass !== undefined && typeof arp.bypass !== 'boolean') error(`${at}.arp.bypass`, 'Must be true or false');
+      }
+    }
     if (!Array.isArray(track.notes)) return error(`${at}.notes`, 'Must be a list');
     track.notes.forEach((n: unknown, i: number) => {
       if (

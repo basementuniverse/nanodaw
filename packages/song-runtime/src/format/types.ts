@@ -84,7 +84,47 @@ export interface Track {
   /** Semitones */
   transpose?: number;
   mute?: boolean;
+  /** Plays the notes as an arpeggio (or repeated chords) rather than as they are */
+  arp?: Arp;
   notes: Note[];
+}
+
+// ---- note effects -----------------------------------------------------
+
+/**
+ * How the arpeggiator picks from the keys held down:
+ *
+ * - up, down: lowest to highest, or highest to lowest, then round again;
+ * - updown, downup: there and back, without playing the ends twice;
+ * - played: in the order the keys went down;
+ * - random: any held key, chosen by a seeded hash of the step's tick;
+ * - chord: every held key at once, on every step (a rhythmic chord).
+ */
+export type ArpMode = 'up' | 'down' | 'updown' | 'downup' | 'played' | 'random' | 'chord';
+
+/**
+ * A track's arpeggiator. The track's notes are the keys held down; while
+ * any are held, it plays one step per `rate`, on the song's grid. The
+ * first step plays as the first key goes down (on the nearest grid step,
+ * if it's close), so a phrase starts when you play it. It's applied as the
+ * song plays, so the pattern, rhythm and rate can change after recording.
+ */
+export interface Arp {
+  mode: ArpMode;
+  /** One step: "1/16", "1/8t"... */
+  rate: NoteValue;
+  /**
+   * The rhythm, one character a step, repeating from the song's start:
+   * `x` plays, `X` plays accented, `-` rests, `_` holds the last step on.
+   * "x" (every step) by default.
+   */
+  steps?: string;
+  /** How much of its step a note lasts, 0.05 to 1 (legato). 0.5 by default */
+  gate?: number;
+  /** 1 to 4 octaves of the held keys, going up; in chord mode, each step climbs one. 1 by default */
+  octaves?: number;
+  /** Off, keeping the settings: the notes play as they are */
+  bypass?: boolean;
 }
 
 /** From a track or node, to a node or "master", with a gain (1 by default). Post-fader. */

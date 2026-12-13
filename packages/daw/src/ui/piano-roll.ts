@@ -1,4 +1,4 @@
-import { beatsToNoteValue, songEnd, type Note, type Tick, type Track } from '@basementuniverse/song-runtime';
+import { arpeggiate, beatsToNoteValue, songEnd, type Arp, type Note, type Tick, type Track } from '@basementuniverse/song-runtime';
 import type { Engine } from '../audio/engine';
 import {
   addNotes,
@@ -183,6 +183,9 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
     if (track) {
       const transpose = track.transpose ?? 0;
       const colour = trackColour(selectedIndex());
+      // With the arpeggiator on, the notes are keys held: dimmer, under what it plays
+      const arp = track.arp && !track.arp.bypass ? track.arp : null;
+      const dim = arp ? 0.3 : 1;
       const index = noteIndex(track.notes);
       const [first, last] = visibleRange(index, view.start, view.end);
       const chosen = v.notes;
@@ -195,7 +198,7 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
         const w = Math.max(2, length * view.pxPerTick - 1);
         if (ny + keyHeight < 0 || ny > height) continue;
         const isChosen = chosen.has(note);
-        ctx.globalAlpha = isChosen ? 1 : (anyChosen ? 0.25 : 0.35) + ((anyChosen ? 0.45 : 0.65) * vel) / 127;
+        ctx.globalAlpha = dim * (isChosen ? 1 : (anyChosen ? 0.25 : 0.35) + ((anyChosen ? 0.45 : 0.65) * vel) / 127);
         ctx.fillStyle = colour;
         ctx.fillRect(nx, ny + 1, w, keyHeight - 2);
         ctx.globalAlpha = 1;
@@ -213,6 +216,26 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
           ctx.font = theme.monoSmall;
           ctx.textBaseline = 'middle';
           ctx.fillText(keyName(key + transpose), nx + 3, ny + keyHeight / 2);
+        }
+      }
+      if (arp) {
+        // What the arpeggiator plays, as thin bars
+        const played = noteIndex(arpNotes(track.notes, arp, song.ppq));
+        const [from, to] = visibleRange(played, view.start, view.end);
+        const inset = keyHeight >= 8 ? 2 : 1;
+        const bar = keyHeight - 2 * inset;
+        for (let n = from; n < to; n++) {
+          const [tick, length, key, vel] = played.notes[n];
+          const ny = y(key + transpose) + inset;
+          if (ny + bar < 0 || ny > height) continue;
+          const nx = Math.round(view.x(tick));
+          const w = Math.max(2, Math.round(length * view.pxPerTick) - 1);
+          ctx.globalAlpha = 0.6 + (0.4 * vel) / 127;
+          ctx.fillStyle = colour;
+          ctx.fillRect(nx, ny, w, bar);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.fillRect(nx, ny, 1, bar);
         }
       }
     }
@@ -863,4 +886,14 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
       redraw();
     },
   };
+}
+
+/** A track's notes through its arpeggiator, worked out once per change */
+const arpCache = new WeakMap<Note[], { arp: Arp; ppq: number; notes: Note[] }>();
+function arpNotes(notes: Note[], arp: Arp, ppq: number): Note[] {
+  const hit = arpCache.get(notes);
+  if (hit && hit.arp === arp && hit.ppq === ppq) return hit.notes;
+  const out = arpeggiate(notes, arp, ppq);
+  arpCache.set(notes, { arp, ppq, notes: out });
+  return out;
 }

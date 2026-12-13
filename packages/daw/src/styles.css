@@ -1276,6 +1276,71 @@ button {
   color: var(--red);
 }
 
+/* ---- arpeggiator ------------------------------------------------------------------- */
+
+.arp-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2);
+  overflow-x: auto;
+}
+
+.arp-strip > .patch-label {
+  color: var(--accent);
+}
+
+.arp-strip .knob-cell {
+  flex-direction: row;
+  width: auto;
+  gap: 5px;
+}
+
+.arp-strip .knob-cell .knob {
+  width: 26px;
+  height: 26px;
+}
+
+.arp-strip .rate-select {
+  width: auto;
+  margin-top: 0;
+}
+
+.arp-strip .knob-value {
+  min-width: 30px;
+}
+
+.arp-steps {
+  display: flex;
+  gap: 2px;
+  margin-left: -8px;
+}
+
+.arp-step {
+  width: 8px;
+  height: 14px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel3);
+}
+
+.arp-step.sx {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.arp-step.sX {
+  background: var(--accent);
+}
+
+.arp-step.stie {
+  height: 4px;
+  border-radius: 0 0 2px 2px;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  align-self: center;
+}
+
 /* ---- patch editor ------------------------------------------------------------------- */
 
 .patch-editor {

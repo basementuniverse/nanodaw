@@ -1,4 +1,5 @@
 import type { Note, Song, Track } from '../format/types';
+import { arpeggiate } from '../engine/arp';
 import { Macros } from '../engine/macros';
 import { ParamRegistry } from '../engine/params';
 import { createFx } from '../fx';
@@ -66,10 +67,11 @@ function limiter(ctx: BaseAudioContext): AudioNode & { input: AudioNode } {
   return Object.assign(clip, { input: compressor });
 }
 
-/** A track's notes as the scheduler plays them: transposed, in start order */
-export function trackNotes(track: Track): Note[] {
+/** A track's notes as the scheduler plays them: through its arpeggiator, transposed, in start order */
+export function trackNotes(track: Track, ppq: number): Note[] {
   const transpose = track.transpose ?? 0;
-  return track.notes
+  const notes = track.arp && !track.arp.bypass ? arpeggiate(track.notes, track.arp, ppq) : track.notes;
+  return notes
     .map(([tick, length, key, velocity]): Note => [tick, length, key + transpose, velocity])
     .sort((a, b) => a[0] - b[0] || a[2] - b[2]);
 }
@@ -118,7 +120,7 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
       mute.gain.value = track.mute ? 0 : 1;
       instrument.output.connect(fader).connect(pan).connect(layer).connect(mute);
       outputs.set(track.id, mute);
-      return { track, instrument, notes: trackNotes(track), layer, mute };
+      return { track, instrument, notes: trackNotes(track, song.ppq), layer, mute };
     });
 
     // Edges

@@ -71,7 +71,7 @@ export class SongPlayer {
   /**
    * Apply an edited version of the loaded song. Changes to patches (and
    * which patch a track uses), stack zones' ranges and levels, track gain,
-   * pan, mute, notes and transpose, send levels, effect values, automation,
+   * pan, mute, notes, transpose and arpeggiator, send levels, effect values, automation,
    * macro values and ranges, and master gain apply at once, without a gap;
    * patch values reach notes that are already sounding. Anything else
    * (adding or removing effects, zones or macro targets, routing, an
@@ -125,8 +125,8 @@ export class SongPlayer {
         if (track.mute) this.muted.add(track.id);
         else this.muted.delete(track.id);
       }
-      if (track.notes !== old.notes || track.transpose !== old.transpose) {
-        runtime.notes = trackNotes(track);
+      if (track.notes !== old.notes || track.transpose !== old.transpose || track.arp !== old.arp) {
+        runtime.notes = trackNotes(track, next.ppq);
         notesChanged = true;
       }
     });
@@ -357,6 +357,24 @@ export class SongPlayer {
     this.held.delete(`${trackId}:${key}`);
     const t = this.requireSong().tracks.find(t => t.track.id === trackId);
     t?.instrument.noteOff(voice, this.ctx.currentTime);
+  }
+
+  /**
+   * Play a note on a track at a context time, released at `end` (Infinity
+   * holds it until `stopNote`): for live input that runs on its own clock,
+   * such as an arpeggiator. Returns what `stopNote` takes, or null.
+   */
+  public playNote(trackId: string, key: number, velocity: number, time: number, end = Infinity): unknown {
+    const t = this.requireSong().tracks.find(t => t.track.id === trackId);
+    if (!t || key < 0 || key > 127) return null;
+    return { trackId, voice: t.instrument.noteOn(Math.max(time, this.ctx.currentTime), key, velocity, end, 1e6 + this.noteCount++) };
+  }
+
+  /** Release a note from `playNote` at a context time (now by default), if it hasn't ended */
+  public stopNote(note: unknown, time = this.ctx.currentTime) {
+    if (!note || !this.built) return;
+    const { trackId, voice } = note as { trackId: string; voice: unknown };
+    this.built.tracks.find(t => t.track.id === trackId)?.instrument.noteOff(voice, Math.max(time, this.ctx.currentTime));
   }
 
   /** Stop and free everything */

@@ -1,4 +1,4 @@
-import { usedPatches, type AnyPatch, type AutoPoint, type Edge, type FmPatch, type MacroTarget, type Master, type Note, type Patch, type Song, type StackPatch, type SubtractivePatch, type Track, type WavetablePatch, type Zone } from '@basementuniverse/song-runtime';
+import { DEFAULT_ARP, usedPatches, type AnyPatch, type Arp, type AutoPoint, type Edge, type FmPatch, type MacroTarget, type Master, type Note, type Patch, type Song, type StackPatch, type SubtractivePatch, type Track, type WavetablePatch, type Zone } from '@basementuniverse/song-runtime';
 import { moveTargets, withoutTargets } from './macro-edits';
 
 // Pure song edits: each takes a song and returns a new one, sharing what
@@ -21,6 +21,20 @@ export function updateTrack(song: Song, id: string, patch: Partial<Omit<Track, '
   const tracks = song.tracks.slice();
   tracks[index] = track as Track;
   return { ...song, tracks };
+}
+
+const ARP_DEFAULTS: Partial<Record<keyof Arp, unknown>> = { steps: 'x', gate: 0.5, octaves: 1, bypass: false };
+
+/** Change a track's arpeggiator (adding one with the defaults if it has none), or take it away with null */
+export function setArp(song: Song, id: string, change: Partial<Arp> | null): Song {
+  const track = song.tracks.find(t => t.id === id);
+  if (!track) return song;
+  if (!change) return updateTrack(song, id, { arp: undefined });
+  const arp: Partial<Arp> = { ...(track.arp ?? DEFAULT_ARP), ...change };
+  for (const key of Object.keys(arp) as (keyof Arp)[]) if (arp[key] === undefined || arp[key] === ARP_DEFAULTS[key]) delete arp[key];
+  const old = track.arp;
+  if (old && (Object.keys(arp) as (keyof Arp)[]).every(k => arp[k] === old[k]) && Object.keys(old).length === Object.keys(arp).length) return song;
+  return updateTrack(song, id, { arp: arp as Arp });
 }
 
 export function setMasterGain(song: Song, gain: number): Song {

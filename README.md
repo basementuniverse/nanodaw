@@ -108,6 +108,13 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
 - **Live input:** play the selected track from the computer keyboard or a MIDI keyboard. Notes go through the song's effects, and you can play along while the song plays.
   - **Keys** (or the <code>`</code> key) turns the computer keyboard into a piano. A to ’ are C to F, with W, E, T, Y, U, O and P as the black keys. Z and X change octave; C and V change velocity. While it's on, those letters play notes instead of their shortcuts.
   - **MIDI** connects to MIDI keyboards; Chrome asks the first time. After that it reconnects by itself, and it picks up devices you plug in later. Ports that carry a controller's DAW messages (the Launchkey's InControl port) are left alone.
+- **Arpeggiator:** **Arp** in the dock's header gives the selected track an arpeggiator, or turns it off (keeping its settings). While it's on, a row under the tabs has its settings, and the keys you hold play as a pattern: live, while recording, and as the song plays, in the WAV render and in the game.
+  - **Mode:** up, down, up & down, down & up, as played, random, or **Chord**, which plays every held key at once on each step: a rhythmic, repeated chord.
+  - **Rhythm:** which steps play, rest, hold on or are accented, from a built-in list (every step, off-beats, gallop, tresillo, son clave and so on); the boxes beside it show the steps. It lines up with the song's bars.
+  - **Rate** (one step, from a quarter to a 32nd, with dotted and triplet values), **gate** (how much of its step each note lasts; 100% is legato) and **octaves** (1 to 4 going up; in Chord mode each step climbs one).
+  - **The track keeps the keys you held**, not the pattern, so the pattern, rhythm and rate can change after recording. The piano roll shows the held keys dimmed and the notes the arpeggiator plays as bright bars over them. Draw or edit held keys as usual; notes that overlap make a phrase, and the pattern starts again with each new phrase.
+  - **Timing:** a phrase's first step plays as you press the first key, then the steps keep to the song's grid (counting from the first key when the song is stopped). A key added to a sounding chord in Chord mode joins it at once.
+  - Previews (clicking a key or a note) aren't arpeggiated.
 - **Routing:** tracks, effects and master as a graph (with [graph-builder](https://github.com/basementuniverse/graph-builder)), with each track's sends listed on it. Hover an edge for its level. Node positions are saved in the song's `ui` field.
   - **Add an effect** with + Effect: filter (with a slow sweep), 3-band EQ, drive, compressor, chorus, phaser, delay, reverb or bus. With a track or effect selected, the new effect goes into its path to master (an insert); otherwise it feeds master, ready to be connected.
   - **Connect** by dragging from an output (right) to an input (left). A send into a delay or reverb starts at −12 dB. Feedback loops are refused. Ctrl+click a connection to cut it.
@@ -156,7 +163,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
 
   In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
 
-Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track or zone plays), levels, pans, mutes, sends, notes, effect values, zone settings, macro values and ranges, and automation change in place while the song plays. Other edits (adding or removing effects, zones or macro targets, rewiring, an effect's switches, tempo) rebuild the song and carry on from the same place.
+Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track or zone plays), levels, pans, mutes, sends, notes, arpeggiators, effect values, zone settings, macro values and ranges, and automation change in place while the song plays. Other edits (adding or removing effects, zones or macro targets, rewiring, an effect's switches, tempo) rebuild the song and carry on from the same place.
 
 ## Using the runtime in a game
 
@@ -231,6 +238,7 @@ Other entry points:
 - **MIDI learn:** a controller knob sets the value directly (it jumps to where the knob is), with no soft takeover. When not recording, moving a knob changes the song's value; if the value has an automation lane, the lane still sets it during playback.
 - **Recording:** a take replaces nothing: there's no replace mode, so to redo a part, undo the take (or delete the notes) and record again. Knob moves are thinned to about one point per 64th note. A knob's lane while it's recorded is written by the DAW a frame at a time, so its points can be up to a frame (about 17 ms) late.
 - **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
+- **Arpeggiator:** a live phrase keeps the tempo it started at, and its rhythm counts on past a loop's jump back (so a rhythm only lines up across the loop when the loop is a whole number of its repeats). Playback has neither limit. There's no pattern editor yet: rhythms come from the built-in list, or from `steps` in the song file.
 - **Stacks:** each zone is a full instrument, so a stack of three zones costs what three tracks do. Zones go into the track's own output, so they share its effects and sends: there are no effects per zone yet, and no crossfades between velocity ranges. Macros are the song's, not a stack's, so a stack copied into another song leaves its macros behind.
 - **Macros:** a value a macro sets can't also be automated (automate the macro). Adding or removing a target, or changing its curve, rebuilds the song; moving a range's ends doesn't. A macro set from a value that's tempo-synced takes seconds or Hz and overrides the sync, as automation does.
 - **Export:** there's no MIDI export. The game export and WAV export use Chrome's save picker; elsewhere they download. A WAV render takes a while for a long song, with no progress bar: about a sixth of the song’s length (Brandenburg 6, five and a half minutes, takes about a minute; see CPU below).
