@@ -134,7 +134,7 @@ interface Session {
 }
 
 export function saveSession(store: Store) {
-  const session: Session = { song: store.song, file: store.file?.name ?? null, dirty: store.dirty, view: store.view };
+  const session: Session = { song: store.song, file: store.file?.name ?? null, dirty: store.dirty, view: { ...store.view, notes: undefined } };
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   } catch {

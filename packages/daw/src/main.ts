@@ -98,6 +98,11 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
+  // Note edits when the piano roll is showing (they pass on keys they don't use)
+  if (dock.piano.keyDown(e)) {
+    e.preventDefault();
+    return;
+  }
   if (e.repeat) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();

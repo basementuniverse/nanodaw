@@ -1,4 +1,6 @@
-import type { Song, Tick } from '@basementuniverse/song-runtime';
+import type { Note, Song, Tick } from '@basementuniverse/song-runtime';
+import { setTrackNotes, type NotesResult, type Selection } from './note-edits';
+import type { Grid } from '../view/snap';
 
 /** Editor state that isn't part of the song */
 export interface View {
@@ -17,6 +19,12 @@ export interface View {
   dockHeight: number;
   /** Show other tracks' notes faintly in the piano roll */
   ghosts: boolean;
+  /** Selected notes in the piano roll (tuples of the selected track's notes). Not saved with the session */
+  notes: Selection;
+  /** The piano roll's snap grid */
+  grid: Grid;
+  /** The piano roll's pencil: drag in empty space draws a note, click a note deletes it */
+  draw: boolean;
 }
 
 export interface FileInfo {
@@ -30,6 +38,8 @@ export type Listener = (changes: ReadonlySet<Change>, store: Store) => void;
 interface Step {
   song: Song;
   label: string;
+  /** The note selection that goes with the song, so undo brings it back */
+  notes: Selection;
 }
 
 /** Edits within this long of each other, with the same merge key, are one undo step */
@@ -46,6 +56,9 @@ export const DEFAULT_VIEW: View = {
   dock: 'piano',
   dockHeight: 320,
   ghosts: true,
+  notes: new Set(),
+  grid: 'auto',
+  draw: false,
 };
 
 /**
@@ -63,6 +76,7 @@ export class Store {
   private past: Step[] = [];
   private future: Step[] = [];
   private mergeKey: string | null = null;
+  private mergeHeld = false;
   private mergeTime = 0;
   private listeners = new Set<Listener>();
   private pending = new Set<Change>();
@@ -79,28 +93,58 @@ export class Store {
 
   /**
    * Change the song. `merge`: consecutive edits with the same key (a fader
-   * drag) become one undo step, until `seal` or a pause.
+   * drag) become one undo step, until `seal` or a pause. With `gesture`,
+   * only `seal` ends the step (a note drag, however long it takes).
    */
-  public edit(label: string, recipe: (song: Song) => Song, options: { merge?: string } = {}) {
+  public edit(label: string, recipe: (song: Song) => Song, options: { merge?: string; gesture?: boolean } = {}) {
     const next = recipe(this.song);
     if (next === this.song) return;
     const now = performance.now();
-    const merging = options.merge !== undefined && options.merge === this.mergeKey && now - this.mergeTime < MERGE_WINDOW;
+    const merging =
+      options.merge !== undefined && options.merge === this.mergeKey && (this.mergeHeld || now - this.mergeTime < MERGE_WINDOW);
     if (!merging) {
-      this.past.push({ song: this.song, label });
+      this.past.push({ song: this.song, label, notes: this.view.notes });
       if (this.past.length > MAX_UNDO) this.past.shift();
     }
     this.future = [];
     this.mergeKey = options.merge ?? null;
+    this.mergeHeld = !!options.gesture;
     this.mergeTime = now;
     this.song = next;
     this.dirty = true;
     this.emit('song', 'history', ...(this.fixView() ? (['view'] as const) : []));
   }
 
+  /**
+   * Edit the notes of one track. `change` gets the track's notes and the
+   * selection and returns new ones (or null for no change); the result's
+   * selection becomes the view's.
+   */
+  public editNotes(
+    label: string,
+    trackId: string,
+    change: (notes: Note[], selected: Selection) => NotesResult | null,
+    options: { merge?: string; gesture?: boolean } = {},
+  ) {
+    let selected: Selection | null = null;
+    this.edit(
+      label,
+      song => {
+        const track = song.tracks.find(t => t.id === trackId);
+        const result = track && change(track.notes, this.view.notes);
+        if (!result) return song;
+        selected = result.selected;
+        return result.notes === track.notes ? song : setTrackNotes(song, trackId, result.notes);
+      },
+      options,
+    );
+    if (selected) this.setView({ notes: selected });
+  }
+
   /** End a run of merged edits (call on pointer up) */
   public seal() {
     this.mergeKey = null;
+    this.mergeHeld = false;
   }
 
   public get undoLabel(): string | null {
@@ -114,23 +158,26 @@ export class Store {
   public undo() {
     const step = this.past.pop();
     if (!step) return;
-    this.future.push({ song: this.song, label: step.label });
+    this.future.push({ song: this.song, label: step.label, notes: this.view.notes });
     this.song = step.song;
+    this.view = { ...this.view, notes: step.notes };
     this.afterHistory();
   }
 
   public redo() {
     const step = this.future.pop();
     if (!step) return;
-    this.past.push({ song: this.song, label: step.label });
+    this.past.push({ song: this.song, label: step.label, notes: this.view.notes });
     this.song = step.song;
+    this.view = { ...this.view, notes: step.notes };
     this.afterHistory();
   }
 
   private afterHistory() {
     this.seal();
     this.dirty = true;
-    this.emit('song', 'history', ...(this.fixView() ? (['view'] as const) : []));
+    this.fixView();
+    this.emit('song', 'history', 'view');
   }
 
   /** Replace the song (open a file); clears undo history */
@@ -141,7 +188,7 @@ export class Store {
     this.past = [];
     this.future = [];
     this.seal();
-    this.view = { ...DEFAULT_VIEW, dockHeight: this.view.dockHeight, ...view };
+    this.view = { ...DEFAULT_VIEW, dockHeight: this.view.dockHeight, ...view, notes: new Set() };
     this.fixView();
     this.emit('song', 'view', 'file', 'history');
   }
@@ -159,7 +206,9 @@ export class Store {
       if (this.view[key] !== patch[key]) changed = true;
     }
     if (!changed) return;
-    this.view = { ...this.view, ...patch };
+    // Another track's notes can't stay selected
+    const notes = patch.selected !== undefined && patch.selected !== this.view.selected && !patch.notes ? new Set<Note>() : (patch.notes ?? this.view.notes);
+    this.view = { ...this.view, ...patch, notes };
     this.emit('view');
   }
 

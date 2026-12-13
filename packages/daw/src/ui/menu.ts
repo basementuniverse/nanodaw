@@ -42,6 +42,12 @@ export function dropdown(button: HTMLButtonElement, entries: () => MenuEntry[], 
       }
     }
     menu.removeAttribute('hidden');
+    // Fit the window: a long menu scrolls rather than running off the top or bottom
+    menu.style.maxHeight = '';
+    const rect = menu.getBoundingClientRect();
+    const margin = 8;
+    if (rect.top < margin) menu.style.maxHeight = `${rect.bottom - margin}px`;
+    else if (rect.bottom > window.innerHeight - margin) menu.style.maxHeight = `${window.innerHeight - margin - rect.top}px`;
   }
   button.setAttribute('aria-haspopup', 'true');
   button.addEventListener('click', e => {

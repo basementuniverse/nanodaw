@@ -178,6 +178,7 @@ button {
 
 .menu {
   position: absolute;
+  overflow-y: auto;
   z-index: 10;
   top: 32px;
   left: 0;
@@ -1216,4 +1217,52 @@ button {
 .dialog form button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ---- piano roll tools ------------------------------------------------------------------ */
+
+.piano-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+.piano-tools[hidden] {
+  display: none;
+}
+
+.grid-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text3);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.grid-select {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel3);
+  color: var(--text2);
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* The dock is at the bottom of the window, so its menu opens upwards */
+.piano-tools .menu {
+  top: auto;
+  bottom: 28px;
+  z-index: 30;
+  min-width: 290px;
+}
+
+.menu.right {
+  left: auto;
+  right: 0;
 }

@@ -5,13 +5,14 @@ import { trackColour } from '../view/time-view';
 import { drag, el } from './dom';
 import { icon } from './icons';
 import { keyName } from '../view/grid';
+import { showError } from './dialogs';
 import { createPatchEditor } from './patch-editor';
 import { createPianoRoll } from './piano-roll';
 import { createRouting } from './routing';
 
 /** The bottom panel: piano roll, patch and routing, as tabs, with a draggable top edge */
 export function createDock(store: Store, engine: Engine, live: LiveInput) {
-  const piano = createPianoRoll(store, engine);
+  const piano = createPianoRoll(store, engine, e => showError('Couldn’t do that', e));
   const patch = createPatchEditor(store);
   const routing = createRouting(store);
 
@@ -67,7 +68,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     'section',
     { class: 'dock' },
     handle,
-    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), ghosts, keyboard, midi),
+    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), piano.tools, ghosts, keyboard, midi),
     pianoPane,
     patchPane,
     routingPane,
@@ -93,6 +94,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     trackLabel.style.setProperty('--colour', track ? trackColour(index) : 'transparent');
     trackLabel.hidden = view.dock === 'routing';
     ghosts.hidden = view.dock !== 'piano';
+    piano.tools.hidden = view.dock !== 'piano';
     ghosts.classList.toggle('on', view.ghosts);
   }
   store.subscribe(render);

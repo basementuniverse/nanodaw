@@ -2,7 +2,7 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-Phases 1 to 4 are built: the runtime and format, the DAW shell, the patch editor with live input, and MIDI import with arranging. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
+Phases 1 to 5 are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, and piano-roll editing. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
 
 ## Packages
 
@@ -59,10 +59,15 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - Tempo changes, automation and markers move with the time. A note that starts before a deleted range and sounds into it is shortened to end where the range starts.
   - **The song:** loop those bars in the game, or end the song at the right locator. When it's set, stop looping, or end after the last note. With tempo changes, use one tempo.
   - **Delete** the selected track.
-- **Piano roll** (read-only until phase 5):
-  - notes for the selected track, with the other tracks faintly behind, and a velocity lane;
-  - hover a note for its pitch, position, length and velocity;
-  - click a note or a key to hear it.
+- **Piano roll:** the selected track's notes, with the other tracks faintly behind, and a velocity lane. Hover a note for its pitch, position, length and velocity; click a key to hear it.
+  - **Select:** click a note (Shift+click adds or removes one), or drag a box in empty space (with Shift, it adds to the selection). Ctrl+A selects every note, Escape none. A click in empty space also moves the playhead.
+  - **Edit:** drag notes to move them (Ctrl+drag copies), and drag either end to resize. Double-click empty space to add a note, or a note to delete it. New notes take the length and velocity of the last note you touched.
+  - **Draw mode** (the Draw button, or D): drag in empty space to draw a note as long as you drag, and click a note to delete it.
+  - **Snap:** moves, resizes and new notes land on the grid chosen in the header. Auto follows the zoom; Alt while dragging ignores the grid.
+  - **Velocity:** draw across the stems in the velocity lane. With notes selected, only they change; otherwise every note you cross does.
+  - **Notes menu:** quantise starts (Q) or starts and ends (Shift+Q) to the grid, which the menu names, and legato (each note runs to the next). These act on the selection, or on every note when nothing is selected. Also octave up and down, louder and softer, and the clipboard.
+  - **Keys** for the selection: ↑ ↓ transpose (Shift: an octave), ← → nudge by a grid step (Shift: a bar), + and − change velocity, Delete removes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste (at the playhead's position), and Ctrl+D puts a copy straight after the selection. With no notes selected, ↑ ↓ pick tracks and Ctrl+D duplicates bars as before.
+  - Edits apply while the song plays. Undo brings back the selection along with the notes, and a drag is one undo step.
 - **Patch** (a dock tab): the selected track's patch, as panels of knobs.
   - **Panels:**
     - three oscillators, each with wave, level, octave, semitone, fine tune, pulse width and unison;
@@ -93,7 +98,9 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
   | Ctrl+S, Ctrl+Shift+S | Save, save as |
   | Ctrl+O | Open |
-  | Ctrl+D | Duplicate the bars between the locators |
+  | Ctrl+D | Duplicate the selected notes, or the bars between the locators |
+  | D | Draw mode in the piano roll |
+  | Q, Shift+Q | Quantise starts, or starts and ends |
   | <code>`</code> | Computer keyboard on or off |
 
   In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
