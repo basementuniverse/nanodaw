@@ -1,4 +1,4 @@
-import type { Master, Song, SubtractivePatch, Track } from '@basementuniverse/song-runtime';
+import type { FmPatch, Master, Patch, Song, SubtractivePatch, Track, WavetablePatch } from '@basementuniverse/song-runtime';
 
 // Pure song edits: each takes a song and returns a new one, sharing what
 // didn't change. Values equal to the format's defaults are left out, so
@@ -84,6 +84,34 @@ export const BASIC_PATCH: SubtractivePatch = {
   drift: 3,
 };
 
+/** A plain FM patch: one carrier and a modulator at the same pitch, which softens as it sustains */
+export const BASIC_FM: FmPatch = {
+  type: 'fm',
+  algorithm: 1,
+  op1: { ratio: 1, level: 1, velocity: 0.5, env: { attack: 0.005, decay: 1, sustain: 0.6, release: 0.4 } },
+  op2: { ratio: 1, level: 1.5, velocity: 0.5, env: { attack: 0, decay: 0.6, sustain: 0.3, release: 0.4 } },
+  amp: { level: 0.2 },
+};
+
+/** Harmonic levels 1/n, as a saw has: the first `count` */
+const sawHarmonics = (count: number) => Array.from({ length: count }, (_, h) => Math.round(100 / (h + 1)) / 100);
+
+/** A plain wavetable patch: sine, saw and hollow (odd harmonics) frames, halfway through */
+export const BASIC_WAVETABLE: WavetablePatch = {
+  type: 'wavetable',
+  table: {
+    frames: [[1], sawHarmonics(16), sawHarmonics(16).map((v, h) => (h % 2 ? 0 : v))],
+    position: 0.5,
+  },
+  osc1: { level: 1 },
+  filter: { type: 'lowpass', cutoff: 4000, keyTrack: 0.5 },
+  amp: { attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, level: 0.3, velocity: 0.5 },
+  drift: 2,
+};
+
+/** A new patch of each type */
+export const BASIC_PATCHES: Record<Patch['type'], Patch> = { subtractive: BASIC_PATCH, fm: BASIC_FM, wavetable: BASIC_WAVETABLE };
+
 export function newSong(): Song {
   return {
     version: 1,
@@ -161,7 +189,7 @@ export function freePatchName(song: Song, base: string): string {
 }
 
 /** Add a patch, optionally giving it to a track */
-export function addPatch(song: Song, name: string, patch: SubtractivePatch, trackId?: string): Song {
+export function addPatch(song: Song, name: string, patch: Patch, trackId?: string): Song {
   const next = { ...song, patches: { ...song.patches, [name]: patch } };
   return trackId ? updateTrack(next, trackId, { patch: name }) : next;
 }

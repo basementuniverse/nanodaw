@@ -69,7 +69,7 @@ const GM_NAMES = (
 ).split('|');
 
 /** A starter patch for each General MIDI family (programs in eights) */
-const FAMILY_PATCHES = ['pluck', 'bell', 'pad', 'pluck', 'bass', 'string', 'string', 'lead', 'soft', 'soft', 'lead', 'pad', 'pad', 'pluck', 'bell', 'pad'];
+const FAMILY_PATCHES = ['pluck', 'bell', 'organ', 'pluck', 'bass', 'string', 'string', 'lead', 'soft', 'soft', 'lead', 'pad', 'pad', 'pluck', 'bell', 'pad'];
 
 export function gmName(program: number | null, drums = false): string {
   if (drums) return 'Drums';
@@ -131,9 +131,13 @@ const NAME_PATCHES: [RegExp, string][] = [
   [/\b(contra)?bass|violone|tuba|bassoon|basso\b/i, 'bass'],
   [/violin|viola|cello|gamba|string|fiddle/i, 'string'],
   [/flute|recorder|oboe|clarinet|piccolo|horn|voice|soprano|alto|tenor/i, 'soft'],
+  [/electric (grand )?piano|e\.? ?piano|rhodes/i, 'epiano'],
   [/harpsichord|piano|guitar|harp|lute|cembalo|pizz/i, 'pluck'],
-  [/organ|choir|pad/i, 'pad'],
-  [/bell|celesta|glock|chime/i, 'bell'],
+  [/organ|harmonium/i, 'organ'],
+  [/choir|chorus|aahs|oohs/i, 'choir'],
+  [/crystal|glass|halo/i, 'glass'],
+  [/pad/i, 'pad'],
+  [/bell|celesta|glock|chime|vibraphone|marimba|music box/i, 'bell'],
   [/lead|trumpet|synth/i, 'lead'],
 ];
 

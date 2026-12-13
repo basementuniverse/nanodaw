@@ -1448,6 +1448,150 @@ button {
   color: var(--text3);
 }
 
+/* FM: the algorithm, and each operator's role */
+
+.alg-view {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 96px;
+  padding: 4px;
+  border-radius: 4px;
+  background: var(--lcd);
+}
+
+.alg-wire {
+  stroke: var(--text3);
+  stroke-width: 1.2;
+}
+
+.alg-op rect {
+  fill: #1f3532;
+  stroke: var(--teal);
+}
+
+.alg-op.mod rect {
+  fill: #3a2d18;
+  stroke: var(--accent);
+}
+
+.alg-op text {
+  fill: var(--text);
+  font: 600 9.5px var(--mono);
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+
+.alg-op.missing rect {
+  fill: none;
+  stroke-dasharray: 2 2;
+  opacity: 0.5;
+}
+
+.alg-op.missing text {
+  opacity: 0.4;
+}
+
+.op-role {
+  margin-left: auto;
+  color: var(--accent);
+  font: 9.5px var(--mono);
+}
+
+.op-role.carrier {
+  color: var(--teal);
+}
+
+/* Wavetable: frames, harmonics and the cycle */
+
+.table-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.frame-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.frame-strip {
+  position: relative;
+  margin-right: 4px;
+}
+
+.frame-thumbs {
+  display: flex;
+  gap: 4px;
+}
+
+.frame-thumb {
+  width: 36px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--lcd);
+  cursor: pointer;
+}
+
+.frame-thumb.on {
+  border-color: var(--teal);
+}
+
+.frame-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 4px rgba(232, 163, 61, 0.6);
+  pointer-events: none;
+}
+
+.frame-add {
+  height: 22px;
+  min-width: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  color: var(--text2);
+  font-size: 11px;
+}
+
+.frame-add:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.frame-add:disabled {
+  opacity: 0.4;
+}
+
+.harmonic-bars {
+  width: 256px;
+  height: 76px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.table-cycle {
+  width: 96px;
+  height: 76px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.table-hint {
+  padding: 8px 2px;
+  color: var(--text3);
+  font-size: 11px;
+}
+
 /* ---- menus ----------------------------------------------------------------------- */
 
 .menu-button.small {

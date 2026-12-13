@@ -96,7 +96,9 @@ export interface Master {
 
 // ---- patches ----------------------------------------------------------
 
-export type Patch = SubtractivePatch;
+export type Patch = SubtractivePatch | FmPatch | WavetablePatch;
+
+export type PatchType = Patch['type'];
 
 /** Seconds, except sustain (0 to 1) */
 export interface Env {
@@ -107,27 +109,117 @@ export interface Env {
 }
 
 export type OscName = 'osc1' | 'osc2' | 'osc3';
+export type OpName = 'op1' | 'op2' | 'op3' | 'op4';
 export type LfoName = 'lfo1' | 'lfo2';
 
-export interface SubtractivePatch {
-  type: 'subtractive';
+/** The amp envelope, the patch's output level, and how much velocity changes it */
+export interface Amp extends Env {
+  level: number;
+  /** 0 ignores velocity; 1 uses its full range. 0.5 by default */
+  velocity?: number;
+}
+
+/** What every patch type has: polyphony, glide, drift and two LFOs */
+interface Voicing {
   /** Polyphony; 1 is mono. 8 by default */
   voices?: number;
   /** Seconds of portamento between overlapping notes (mono only) */
   glide?: number;
+  /** Cents of slow, seeded pitch wander per voice, for an analog feel */
+  drift?: number;
+  lfo1?: Lfo;
+  lfo2?: Lfo;
+}
+
+/** Oscillators through a filter and an amp: the analog sound */
+export interface SubtractivePatch extends Voicing {
+  type: 'subtractive';
   osc1: Osc;
   osc2?: Osc;
   osc3?: Osc;
   filter: Filter;
-  amp: Env & {
-    level: number;
-    /** 0 ignores velocity; 1 uses its full range. 0.5 by default */
-    velocity?: number;
-  };
-  lfo1?: Lfo;
-  lfo2?: Lfo;
-  /** Cents of slow, seeded pitch wander per voice, for an analog feel */
-  drift?: number;
+  amp: Amp;
+}
+
+/**
+ * Frequency modulation: up to four sine operators, wired by an algorithm
+ * (see `FM_ALGORITHMS`). Carriers are heard; modulators bend the pitch of
+ * the operators they feed, which adds overtones. Bells, electric pianos,
+ * glassy and metallic tones.
+ */
+export interface FmPatch extends Voicing {
+  type: 'fm';
+  /** 1 to 8 */
+  algorithm: number;
+  op1: FmOp;
+  op2?: FmOp;
+  op3?: FmOp;
+  op4?: FmOp;
+  /** Optional; most FM sounds don't need one */
+  filter?: Filter;
+  /** The carriers' envelopes shape the sound; this is only the output level */
+  amp: { level: number };
+}
+
+export type OpWave = 'sine' | 'triangle' | 'saw' | 'square';
+
+export interface FmOp {
+  /** Its frequency as a multiple of the note's: 1 is the note, 2 an octave up, 3.5 inharmonic */
+  ratio: number;
+  /** Cents */
+  detune?: number;
+  /**
+   * A carrier's output level (0 to 1), or a modulator's index: how far it
+   * bends the operators it feeds, in multiples of its own frequency (0 to
+   * about 10). The envelope runs from 0 up to this and back.
+   */
+  level: number;
+  /** 'sine' by default */
+  wave?: OpWave;
+  env: Env;
+  /** 0 ignores velocity; 1 uses its full range. On a modulator, velocity makes it brighter. 0 by default */
+  velocity?: number;
+  /**
+   * How the level changes with pitch: multiplied by 2^(keyScale × octaves
+   * above middle C). −1 halves it each octave up, as on acoustic bells and
+   * pianos, whose high notes have fewer overtones. 0 by default
+   */
+  keyScale?: number;
+}
+
+/**
+ * A wavetable: frames of harmonics, drawn in the editor, which the
+ * oscillator morphs between. Through a filter and an amp, as subtractive.
+ */
+export interface WavetablePatch extends Voicing {
+  type: 'wavetable';
+  table: Wavetable;
+  osc1: TableOsc;
+  /** Optional */
+  filter?: Filter;
+  amp: Amp;
+}
+
+export interface Wavetable {
+  /**
+   * 1 to 8 frames. Each is the levels of harmonics 1, 2, 3..., 0 to 1, up to
+   * 64 of them. Each frame is played at the same loudness.
+   */
+  frames: number[][];
+  /** 0 is the first frame, 1 the last; in between blends the two nearest */
+  position: number;
+  /** Moves the position over each note, by `amount` (−1 to 1) at the envelope's peak */
+  env?: Env & { amount: number };
+}
+
+/** The wavetable's oscillator: pitch, level and unison, as a subtractive oscillator */
+export interface TableOsc {
+  level: number;
+  octave?: number;
+  semi?: number;
+  /** Cents */
+  detune?: number;
+  unison?: Unison;
 }
 
 export interface Filter {
@@ -157,13 +249,15 @@ export interface Osc {
   detune?: number;
   /** Pulse width, 0 to 1 (0.5 is square); pulse only */
   width?: number;
-  unison?: {
-    voices: number;
-    /** Total spread in cents */
-    detune: number;
-    /** Stereo spread, 0 to 1 */
-    spread: number;
-  };
+  unison?: Unison;
+}
+
+export interface Unison {
+  voices: number;
+  /** Total spread in cents */
+  detune: number;
+  /** Stereo spread, 0 to 1 */
+  spread: number;
 }
 
 export type LfoWave = 'sine' | 'triangle' | 'saw' | 'square' | 'random';
@@ -179,7 +273,12 @@ export type LfoTarget =
   | 'osc3.width'
   | 'osc1.level'
   | 'osc2.level'
-  | 'osc3.level';
+  | 'osc3.level'
+  | 'op1.level'
+  | 'op2.level'
+  | 'op3.level'
+  | 'op4.level'
+  | 'position';
 
 export interface Lfo {
   /** 'random' is a smooth, seeded wander */
@@ -193,7 +292,8 @@ export interface Lfo {
   fade?: number;
   /**
    * Targets and amounts: pitch in cents, cutoff in octaves, resonance in Q,
-   * amp, pan, widths and levels 0 to 1
+   * amp, pan, widths and levels 0 to 1, operator levels in their own units
+   * (an index, for modulators), and wavetable position 0 to 1
    */
   to: [target: LfoTarget, amount: number][];
 }

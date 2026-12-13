@@ -2,13 +2,13 @@
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
-Phases 1 to 5 are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, and piano-roll editing. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
+Phases 1 to 8 are built: the runtime and format, the DAW shell, the patch editor with live input, MIDI import with arranging, piano-roll editing, effects and automation with MIDI learn, recording, and FM and wavetable synths. Design notes and the phase list are in [docs/mini-daw-notes.md](docs/mini-daw-notes.md); the format is described in [docs/phase-1-proposal.md](docs/phase-1-proposal.md).
 
 ## Packages
 
 | Package | What it is |
 | --- | --- |
-| [`packages/song-runtime`](packages/song-runtime) | `@basementuniverse/song-runtime`. It loads a song file and plays it with Web Audio, live or offline. It has no dependencies and is about 14 KB minified and gzipped. Games install this. |
+| [`packages/song-runtime`](packages/song-runtime) | `@basementuniverse/song-runtime`. It loads a song file and plays it with Web Audio, live or offline. It has no dependencies and is about 17 KB minified and gzipped. Games install this. |
 | [`packages/song-tools`](packages/song-tools) | Private Node tools: the converter from the Portal game's music and the WAV renderer. |
 | [`packages/daw`](packages/daw) | `@basementuniverse/mini-daw`, the DAW: a Vite app in plain TypeScript. |
 
@@ -40,7 +40,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
 
 - **Song menu:** new, open, save, save as, download a copy, import MIDI, and the demo songs from `songs/`. In Chrome, Save writes back to the file you opened, and it still knows that file after a reload. You can also drop a `.song.json` or a MIDI file anywhere on the window. The open song is kept in the browser as you work, so a reload loses nothing.
 - **MIDI import** (`.mid`, `.midi`, `.kar` and `.rmi`): a dialog lists the file's parts, one per track and channel, with each part's instrument, range and note count.
-  - Untick parts to leave them out, rename them, and pick each one's patch. It suggests patches from the instrument and the range: low parts get bass, harps and guitars get pluck, and so on. Drum parts start unticked, since there's no drum voice yet.
+  - Untick parts to leave them out, rename them, and pick each one's patch. It suggests patches from the instrument and the range: low parts get bass, harps and guitars get pluck, organs organ, choirs choir, electric pianos epiano, and so on. Drum parts start unticked, since there's no drum voice yet.
   - **Into:** a new song (with its own title), or this song from a bar you choose. Parts added to this song can use its patches, and they're routed like its first track.
   - **Tempo:** keep the file's tempo map, or use one tempo.
   - A new song gets the starter effects (delay, reverb and an ensemble chorus). Its tracks are panned apart and given layers: the highest part is the melody, low parts the bass. It ends on the bar line after the last note.
@@ -68,17 +68,31 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - **Notes menu:** quantise starts (Q) or starts and ends (Shift+Q) to the grid, which the menu names, and legato (each note runs to the next). These act on the selection, or on every note when nothing is selected. Also octave up and down, louder and softer, and the clipboard.
   - **Keys** for the selection: ↑ ↓ transpose (Shift: an octave), ← → nudge by a grid step (Shift: a bar), + and − change velocity, Delete removes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste (at the playhead's position), and Ctrl+D puts a copy straight after the selection. With no notes selected, ↑ ↓ pick tracks and Ctrl+D duplicates bars as before.
   - Edits apply while the song plays. Undo brings back the selection along with the notes, and a drag is one undo step.
-- **Patch** (a dock tab): the selected track's patch, as panels of knobs.
-  - **Panels:**
-    - three oscillators, each with wave, level, octave, semitone, fine tune, pulse width and unison;
-    - filter: type, slope, cutoff, resonance, key tracking, velocity, and an envelope;
+- **Patch** (a dock tab): the selected track's patch, as panels of knobs. There are three types of patch, each with its own sound source; all three share the filter, the amp, the voice settings and the LFOs.
+  - **Subtractive:** three oscillators, each with wave, level, octave, semitone, fine tune, pulse width and unison.
+  - **FM:** four operators, wired by one of eight algorithms. The algorithm panel draws how they're wired: carriers (teal) are heard, and modulators (amber) bend the pitch of the operators below them, which adds overtones. Each operator has:
+    - a wave (sine, triangle, saw or square);
+    - a ratio to the note's pitch, which settles on whole and half numbers as you turn it (Shift for fine), and a fine tune;
+    - a level: a volume for a carrier, an index (how bright) for a modulator;
+    - velocity and key scaling: how much playing harder, or higher up the keyboard, changes its level;
+    - its own envelope. FM patches have no amp envelope: the carriers' envelopes shape the sound.
+  - **Wavetable:** up to eight frames, each drawn as harmonic levels, which the oscillator morphs between.
+    - Click a frame in the strip to edit it, and drag across its 32 harmonic bars to draw (Ctrl or the right button rubs out). Each stroke is one undo step.
+    - + adds a copy of the frame, − removes it, and Shape starts it from a sine, saw, square, triangle, organ, hollow, bright or vowel shape, or silence.
+    - Position picks where in the table you hear: between two frames, a blend of them. The amber marker in the strip shows it, and the preview beside the bars shows one cycle there (with the frame you're editing dimmed behind).
+    - An envelope moves the position over each note, and LFOs and automation can move it too.
+    - Then one oscillator, with level, octave, semitone, fine tune and unison.
+  - **Shared panels:**
+    - filter: type, slope, cutoff, resonance, key tracking, velocity, and an envelope. FM and wavetable patches can leave the filter out;
     - amp: envelope, level and velocity, plus voices, glide and drift;
-    - two LFOs: free or per note, rate in Hz or synced to the tempo, delay and fade, and any number of targets.
+    - two LFOs: free or per note, rate in Hz or synced to the tempo, delay and fade, and any number of targets (FM operator levels and the wavetable position included).
   - **Editing:**
     - drag a knob up or down (Shift for fine), or use the wheel or the arrow keys; double-click resets it;
-    - edits apply while the song plays, to notes already sounding as well as new ones;
+    - edits apply while the song plays, to notes already sounding as well as new ones. Switching a track to a patch of another type rebuilds the song;
     - the round light on a panel turns that part on or off.
-  - **Patch management:** the header picks the track's patch and renames it. New and Duplicate give the track a patch of its own, and Remove unused deletes patches no track plays. It warns when a patch is shared, since edits change every track that uses it.
+    - Every knob that moves while the song plays (FM ratios and indexes and the wavetable position included) can be automated and MIDI-learned.
+  - **Patch management:** the header picks the track's patch and renames it. New gives the track a basic subtractive, FM or wavetable patch, or a copy of a starter patch, and Duplicate a copy of this one. Remove unused deletes patches no track plays. It warns when a patch is shared, since edits change every track that uses it.
+  - **Starter patches:** the Portal game's eight (lead, soft, pluck, bell, pad, bass, arp, string; the bell is FM, as in the game), an FM electric piano (`epiano`), and three wavetables: a drawbar `organ`, a `choir` that drifts between vowels, and `glass`.
 - **Live input:** play the selected track from the computer keyboard or a MIDI keyboard. Notes go through the song's effects, and you can play along while the song plays.
   - **Keys** (or the <code>`</code> key) turns the computer keyboard into a piano. A to ’ are C to F, with W, E, T, Y, U, O and P as the black keys. Z and X change octave; C and V change velocity. While it's on, those letters play notes instead of their shortcuts.
   - **MIDI** connects to MIDI keyboards; Chrome asks the first time. After that it reconnects by itself, and it picks up devices you plug in later. Ports that carry a controller's DAW messages (the Launchkey's InControl port) are left alone.
@@ -155,11 +169,11 @@ Other entry points:
 - **Time** (`src/time`):
   - a tempo map with steps and linear ramps, exact in both directions;
   - automation lanes (`lin`, `exp`, `step`), written to `AudioParam`s a window at a time. Each ramp is in place before it starts moving.
-- **Synth** (`src/synth/subtractive.ts`):
-  - up to three oscillators: saw, square, band-limited pulse with PWM, triangle, sine, or seeded noise, each with unison;
-  - a 12 or 24 dB filter with an envelope, key tracking and velocity;
-  - an amp ADSR, mono legato with glide, and two LFOs (free per track or restarting per note);
-  - seeded drift and random start phase.
+- **Synth** (`src/synth`): one instrument per track (`instrument.ts`), with a sound source per patch type:
+  - subtractive (`subtractive.ts`): up to three oscillators: saw, square, band-limited pulse with PWM, triangle, sine, or seeded noise, each with unison;
+  - FM (`fm.ts`): four operators in eight algorithms. An operator's frequency is its ratio control times the note's, and a modulator drives the frequency of the operators it feeds by its index times its own frequency. Operators start in phase, so every note has the same tone;
+  - wavetable (`wavetable.ts`): one `PeriodicWave` per frame, all playing in phase; a waveshaper per frame turns the position signal into that frame's weight, so the position can sweep sounding notes;
+  - shared by all three: an optional 12 or 24 dB filter with an envelope, key tracking and velocity, an amp ADSR (FM's carriers have their own), mono legato with glide, two LFOs (free per track or restarting per note), and seeded drift and random start phase.
   - Every continuous parameter is a control signal shared by all of a track's voices, so automation moves notes that are already sounding too.
 - **Effects** (`src/fx`):
   - a tempo-synced ping-pong delay with tone, low cut and wow;
@@ -174,7 +188,9 @@ Other entry points:
 
 ## Known limitations
 
-- **Bell:** the Portal game's bell was FM. Until the FM voice (phase 8) it's a subtractive stand-in, so Ave Maria and Brandenburg 2 won't sound quite like the game.
+- **FM feedback:** operators have no self-feedback, the usual way to get saw-like FM tones. Web Audio only allows a loop with at least a block's delay (128 samples), which doesn't behave like feedback. Use the saw and square operator waves instead. At high indexes those (and high ratios) can alias a little.
+- **Wavetable cost:** each voice runs one oscillator per frame per unison copy: the choir (4 frames, 3 copies) is 12 oscillators a note. Eight such notes render at about 11× real time, against about 29× for the subtractive pad. Fewer frames or less unison is cheaper.
+- **Wavetable frames:** harmonics are sines in phase, at levels 0 to 1, so a frame can't set phases (a triangle drawn this way sounds like one but looks different). The format allows 64 harmonics; the editor shows the first 32. Frames can't be imported from audio.
 - **CPU:** Brandenburg 6 renders at about 6× real time on one core. Live playback would use roughly 15% of a core; the convolution tail moves to a background thread live, so slightly less in practice. Most of the cost is per-node overhead in the voices. Giving each voice fixed values in place of the shared control signals was tried in phase 3 and made no measurable difference (63 s of Brandenburg 6 rendered in 13 to 14.5 s either way), so the shared signals stay: they're what let patch edits reach sounding notes.
 - **Pan LFOs:** a per-note (`mode: 'note'`) pan LFO is ignored. Pan LFOs are track-wide.
 - **Automating synced values:** automating a tempo-synced value (`delay.time`, `lfo1.rate`) takes seconds or Hz and overrides the sync.

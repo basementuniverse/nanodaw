@@ -18,7 +18,10 @@ const LFO_WAVES = ['sine', 'triangle', 'saw', 'square', 'random'];
 const LFO_TARGETS = [
   'pitch', 'cutoff', 'resonance', 'amp', 'pan',
   'osc1.width', 'osc2.width', 'osc3.width', 'osc1.level', 'osc2.level', 'osc3.level',
+  'op1.level', 'op2.level', 'op3.level', 'op4.level', 'position',
 ];
+const PATCH_TYPES = ['subtractive', 'fm', 'wavetable'];
+const OP_WAVES = ['sine', 'triangle', 'saw', 'square'];
 const FILTERS = ['lowpass', 'highpass', 'bandpass'];
 const FX = ['bus', 'delay', 'reverb', 'chorus', 'filter', 'eq', 'drive', 'compressor', 'phaser'];
 
@@ -92,32 +95,74 @@ export function validateSong(input: unknown): Validation {
       error(at, 'Must be an object');
       continue;
     }
-    if (patch.type !== 'subtractive') {
+    if (!PATCH_TYPES.includes(patch.type)) {
       error(`${at}.type`, `Unknown patch type ${JSON.stringify(patch.type)}`);
       continue;
     }
     optionalNumber(`${at}.voices`, patch.voices, 1, 64);
     optionalNumber(`${at}.glide`, patch.glide, 0);
     optionalNumber(`${at}.drift`, patch.drift, 0);
-    if (!isObject(patch.osc1)) error(`${at}.osc1`, 'Every patch needs osc1');
-    for (const osc of ['osc1', 'osc2', 'osc3']) {
-      const o = patch[osc];
-      if (o === undefined) continue;
-      if (!isObject(o)) {
-        error(`${at}.${osc}`, 'Must be an object');
-        continue;
+    if (patch.type === 'subtractive') {
+      if (!isObject(patch.osc1)) error(`${at}.osc1`, 'Every patch needs osc1');
+      for (const osc of ['osc1', 'osc2', 'osc3']) {
+        const o = patch[osc];
+        if (o === undefined) continue;
+        if (!isObject(o)) {
+          error(`${at}.${osc}`, 'Must be an object');
+          continue;
+        }
+        if (!WAVES.includes(o.wave)) error(`${at}.${osc}.wave`, `Must be one of ${WAVES.join(', ')}`);
+        number(`${at}.${osc}.level`, o.level, 0);
+        optionalNumber(`${at}.${osc}.width`, o.width, 0, 1);
+        unison(`${at}.${osc}.unison`, o.unison);
       }
-      if (!WAVES.includes(o.wave)) error(`${at}.${osc}.wave`, `Must be one of ${WAVES.join(', ')}`);
-      number(`${at}.${osc}.level`, o.level, 0);
-      optionalNumber(`${at}.${osc}.width`, o.width, 0, 1);
-      if (o.unison !== undefined) {
-        number(`${at}.${osc}.unison.voices`, o.unison?.voices, 1, 16);
-        number(`${at}.${osc}.unison.detune`, o.unison?.detune, 0);
-        number(`${at}.${osc}.unison.spread`, o.unison?.spread, 0, 1);
+    } else if (patch.type === 'fm') {
+      number(`${at}.algorithm`, patch.algorithm, 1, 8);
+      if (!isObject(patch.op1)) error(`${at}.op1`, 'Every FM patch needs op1');
+      for (const name of ['op1', 'op2', 'op3', 'op4']) {
+        const op = patch[name];
+        if (op === undefined) continue;
+        if (!isObject(op)) {
+          error(`${at}.${name}`, 'Must be an object');
+          continue;
+        }
+        number(`${at}.${name}.ratio`, op.ratio, 0.01, 64);
+        number(`${at}.${name}.level`, op.level, 0);
+        optionalNumber(`${at}.${name}.detune`, op.detune);
+        optionalNumber(`${at}.${name}.velocity`, op.velocity, 0, 1);
+        optionalNumber(`${at}.${name}.keyScale`, op.keyScale, -4, 4);
+        if (op.wave !== undefined && !OP_WAVES.includes(op.wave)) error(`${at}.${name}.wave`, `Must be one of ${OP_WAVES.join(', ')}`);
+        if (!isObject(op.env)) error(`${at}.${name}.env`, 'Every operator needs an envelope');
+        else envelope(`${at}.${name}.env`, op.env, false);
+      }
+    } else {
+      const table = patch.table;
+      if (!isObject(table)) error(`${at}.table`, 'Every wavetable patch needs a table');
+      else {
+        if (!Array.isArray(table.frames) || table.frames.length < 1 || table.frames.length > 8) {
+          error(`${at}.table.frames`, 'Must be a list of 1 to 8 frames');
+        } else
+          table.frames.forEach((frame: unknown, i: number) => {
+            if (!Array.isArray(frame) || frame.length > 64 || !frame.every(v => isNumber(v) && v >= 0 && v <= 1)) {
+              error(`${at}.table.frames[${i}]`, 'Must be a list of up to 64 harmonic levels, 0 to 1');
+            }
+          });
+        number(`${at}.table.position`, table.position, 0, 1);
+        if (table.env !== undefined) {
+          envelope(`${at}.table.env`, table.env, false);
+          number(`${at}.table.env.amount`, table.env.amount, -1, 1);
+        }
+      }
+      if (!isObject(patch.osc1)) error(`${at}.osc1`, 'Every wavetable patch needs osc1');
+      else {
+        number(`${at}.osc1.level`, patch.osc1.level, 0);
+        unison(`${at}.osc1.unison`, patch.osc1.unison);
       }
     }
     const f = patch.filter;
-    if (!isObject(f)) error(`${at}.filter`, 'Every patch needs a filter');
+    if (f === undefined && patch.type !== 'subtractive') {
+      // Optional
+    } else if (!isObject(f)) error(`${at}.filter`, 'Every subtractive patch needs a filter');
     else {
       if (!FILTERS.includes(f.type)) error(`${at}.filter.type`, `Must be one of ${FILTERS.join(', ')}`);
       if (f.slope !== undefined && f.slope !== 12 && f.slope !== 24) error(`${at}.filter.slope`, 'Must be 12 or 24');
@@ -125,9 +170,9 @@ export function validateSong(input: unknown): Validation {
       optionalNumber(`${at}.filter.resonance`, f.resonance, 0.0001, 40);
       if (f.env !== undefined) envelope(`${at}.filter.env`, f.env, true);
     }
-    if (!isObject(patch.amp)) error(`${at}.amp`, 'Every patch needs an amp envelope');
+    if (!isObject(patch.amp)) error(`${at}.amp`, 'Every patch needs an amp');
     else {
-      envelope(`${at}.amp`, patch.amp, false);
+      if (patch.type !== 'fm') envelope(`${at}.amp`, patch.amp, false);
       number(`${at}.amp.level`, patch.amp.level, 0);
     }
     for (const lfo of ['lfo1', 'lfo2']) {
@@ -148,6 +193,13 @@ export function validateSong(input: unknown): Validation {
           }
         });
     }
+  }
+
+  function unison(path: string, u: any) {
+    if (u === undefined) return;
+    number(`${path}.voices`, u?.voices, 1, 16);
+    number(`${path}.detune`, u?.detune, 0);
+    number(`${path}.spread`, u?.spread, 0, 1);
   }
 
   function envelope(path: string, e: Record<string, any>, withAmount: boolean) {

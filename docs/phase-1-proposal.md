@@ -94,7 +94,7 @@ export interface Track {
 export type Edge = [from: string, to: string, gain?: number];
 
 // ---- patches ----------------------------------------------------------
-export type Patch = SubtractivePatch;    // later: | FmPatch | WavetablePatch
+export type Patch = SubtractivePatch | FmPatch | WavetablePatch;   // FM and wavetable since phase 8
 
 export interface Env { attack: number; decay: number; sustain: number; release: number }  // seconds; sustain 0–1
 
@@ -125,6 +125,38 @@ export interface Osc {
   unison?: { voices: number; detune: number; spread: number };   // cents of spread, stereo 0–1
 }
 
+// Phase 8. Both share voices, glide, drift and lfo1/lfo2 with the subtractive patch.
+// `Filter` is the subtractive patch's `filter` above, and `Unison` an `Osc`'s `unison`.
+export interface FmPatch {
+  type: 'fm';
+  algorithm: number;                // 1–8: how the operators are wired (FM_ALGORITHMS)
+  op1: FmOp; op2?: FmOp; op3?: FmOp; op4?: FmOp;
+  filter?: Filter;                  // optional
+  amp: { level: number };           // no amp envelope: the carriers' envelopes shape the sound
+}
+
+export interface FmOp {
+  ratio: number;                    // × the note's frequency; automatable ("v1.op2.ratio")
+  detune?: number;                  // cents
+  level: number;                    // carrier: output level 0–1; modulator: index (deviation ÷ its frequency)
+  wave?: 'sine' | 'triangle' | 'saw' | 'square';
+  env: Env;
+  velocity?: number;                // 0–1, default 0
+  keyScale?: number;                // level × 2^(keyScale × octaves above middle C)
+}
+
+export interface WavetablePatch {
+  type: 'wavetable';
+  table: {
+    frames: number[][];             // 1–8 frames of harmonic levels 0–1 (up to 64), each played at a peak of 1
+    position: number;               // 0–1 across the frames; automatable ("v1.table.position")
+    env?: Env & { amount: number }; // moves the position per note, amount −1 to 1
+  };
+  osc1: { level: number; octave?: number; semi?: number; detune?: number; unison?: Unison };
+  filter?: Filter;                  // optional
+  amp: Env & { level: number; velocity?: number };
+}
+
 export interface Lfo {
   wave: 'sine' | 'triangle' | 'saw' | 'square' | 'random';   // random = smooth, seeded
   rate: Rate;
@@ -133,8 +165,10 @@ export interface Lfo {
   to: [target: LfoTarget, amount: number][];
 }
 export type LfoTarget = 'pitch' | 'cutoff' | 'resonance' | 'amp' | 'pan'
-  | 'osc1.width' | 'osc2.width' | 'osc3.width' | 'osc1.level' | 'osc2.level' | 'osc3.level';
-// amounts: pitch in cents, cutoff in octaves, amp and pan and levels 0–1, resonance in Q
+  | 'osc1.width' | 'osc2.width' | 'osc3.width' | 'osc1.level' | 'osc2.level' | 'osc3.level'
+  | 'op1.level' | 'op2.level' | 'op3.level' | 'op4.level' | 'position';
+// amounts: pitch in cents, cutoff in octaves, amp and pan and levels 0–1, resonance in Q,
+// operator levels in their own units (an index, for modulators), position 0–1
 
 // ---- effects (phase 1: bus, delay, reverb) -----------------------------
 export type FxNode =
@@ -156,7 +190,7 @@ Automation lives at song level, keyed by a target path, because buses and edges 
 
 | Path | Meaning |
 | --- | --- |
-| `v1.filter.cutoff`, `v1.osc2.detune`, `v1.lfo1.rate` | a patch parameter on track `v1`'s instance of its patch |
+| `v1.filter.cutoff`, `v1.osc2.detune`, `v1.lfo1.rate`, `v1.op2.level`, `v1.op3.ratio`, `v1.table.position` | a patch parameter on track `v1`'s instance of its patch |
 | `v1.gain`, `v1.pan` | track channel |
 | `delay.feedback`, `reverb.mix` | an effect node parameter |
 | `v1>reverb` | an edge's gain (a send level) |
@@ -234,7 +268,7 @@ The voice is built around note-on and note-off from the start, not a fixed (star
 5. **The WAV render runs in your installed Chrome, headless,** through `playwright-core`; `OfflineAudioContext` doesn't exist in Node. A Node implementation (`node-web-audio-api`) would be lighter, but it's a different engine: its filters and convolver differ slightly from Chrome's. That would undo "what I hear is what the game plays". The audio tests run in Chrome too, through Vitest's browser mode. Pure logic tests, such as the tempo map, automation and format, run in Node.
 6. **Sidechain ducking (later):** `DynamicsCompressorNode` has no sidechain input. Because every note is known in advance, the runtime can schedule ducking instead: a gain dip on the target at each note of the key track. It's deterministic, and it needs no worklet.
 7. **The converter needs the arrangements as well as the score JSON.** Instruments, gains, BPM and sections live in `score.ts`, so I'll copy the four arrangements into a JSON fixture once. Repeats (`sections`) are unfolded into plain notes. The generated harmony pad is baked into a real "Pad" track, so the song file holds every note it plays.
-8. **The bell is FM,** and FM is phase 8. Until then the converter gives it a subtractive stand-in, so Ave Maria and Brandenburg 2 won't sound quite right. Brandenburg 6 doesn't use the bell.
+8. **The bell is FM,** and FM is phase 8. Until then the converter gives it a subtractive stand-in, so Ave Maria and Brandenburg 2 won't sound quite right. Brandenburg 6 doesn't use the bell. (Done in phase 8: the bell is now the game's two-operator FM patch.)
 9. **Suggestion: pull chorus into phase 1.** It's small: two modulated delay lines. Strings and pads without it are the most "MIDI" thing left in the Brandenburg 6 render.
 
 ### Where the less "MIDI" sound comes from in phase 1

@@ -13,3 +13,5 @@ export { songEnd } from './engine/scheduler';
 export { renderSong, type RenderOptions } from './engine/render';
 export { generateImpulse } from './fx/reverb';
 export { FX_TYPES, fxValues, fxShape } from './fx';
+export { FM_ALGORITHMS, fmAlgorithm, type FmAlgorithm } from './synth/fm';
+export { wavetableCycle, MAX_FRAMES, MAX_HARMONICS } from './synth/wavetable';

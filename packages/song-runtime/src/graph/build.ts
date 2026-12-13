@@ -2,7 +2,7 @@ import type { Note, Song, Track } from '../format/types';
 import { ParamRegistry } from '../engine/params';
 import { createFx } from '../fx';
 import { collectSources } from '../synth/sources';
-import { SubtractiveInstrument } from '../synth/subtractive';
+import { Instrument } from '../synth/instrument';
 import { TempoMap } from '../time/tempo-map';
 
 // Turns a song into a Web Audio graph:
@@ -14,7 +14,7 @@ import { TempoMap } from '../time/tempo-map';
 
 export interface TrackRuntime {
   track: Track;
-  instrument: SubtractiveInstrument;
+  instrument: Instrument;
   /** The track's notes in start order, transposed */
   notes: Note[];
   layer: GainNode;
@@ -100,7 +100,7 @@ export function buildSong(ctx: BaseAudioContext, song: Song, destination: AudioN
     // Tracks
     const tracks: TrackRuntime[] = song.tracks.map(track => {
       const patch = song.patches[track.patch];
-      const instrument = new SubtractiveInstrument(ctx, patch, params, track.id, seed, start);
+      const instrument = new Instrument(ctx, patch, params, track.id, seed, start);
       const fader = ctx.createGain();
       params.add(`${track.id}.gain`, fader.gain, track.gain ?? 1);
       const pan = ctx.createStereoPanner();

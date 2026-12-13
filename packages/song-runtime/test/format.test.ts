@@ -80,6 +80,52 @@ describe('validateSong', () => {
     expect(paths).toEqual(['nodes.c.threshold', 'nodes.d.drive', 'nodes.e.low', 'nodes.f.cutoff', 'nodes.f.mode', 'nodes.p.depth', 'nodes.p.rate']);
   });
 
+  it('checks FM and wavetable patches', () => {
+    const env = { attack: 0, decay: 1, sustain: 0, release: 1 };
+    const good = smallSong();
+    good.patches.bell = {
+      type: 'fm',
+      algorithm: 5,
+      op1: { ratio: 1, level: 1, env, velocity: 0.5 },
+      op2: { ratio: 3.5, level: 1.4, env, keyScale: -1, wave: 'triangle' },
+      amp: { level: 0.1 },
+      lfo1: { wave: 'sine', rate: 5, to: [['op2.level', 0.3]] },
+    };
+    good.patches.glass = {
+      type: 'wavetable',
+      table: { frames: [[1, 0.5], [0, 0, 1], []], position: 0.2, env: { ...env, amount: -0.5 } },
+      osc1: { level: 1, unison: { voices: 3, detune: 10, spread: 0.5 } },
+      amp: { ...env, level: 0.2 },
+      lfo2: { wave: 'triangle', rate: '1/2', to: [['position', 0.3]] },
+    };
+    expect(validateSong(good).errors).toEqual([]);
+    const bad = smallSong();
+    bad.patches.bell = {
+      type: 'fm',
+      algorithm: 9,
+      op1: { ratio: 0, level: 1, env },
+      op2: { ratio: 2, level: 1, env: undefined as never, wave: 'noise' as never },
+      amp: { level: 0.1 },
+    };
+    bad.patches.glass = {
+      type: 'wavetable',
+      table: { frames: [[2]], position: 1.5 },
+      osc1: { level: 1 },
+      amp: { ...env, level: 0.2 },
+    };
+    bad.patches.odd = { type: 'additive' } as never;
+    const paths = validateSong(bad).errors.map(e => e.path).sort();
+    expect(paths).toEqual([
+      'patches.bell.algorithm',
+      'patches.bell.op1.ratio',
+      'patches.bell.op2.env',
+      'patches.bell.op2.wave',
+      'patches.glass.table.frames[0]',
+      'patches.glass.table.position',
+      'patches.odd.type',
+    ]);
+  });
+
   it('checks automation targets and duplicate ids', () => {
     const song = smallSong({ automation: { 'ghost.gain': [[0, 1]], 'lead>reverb': [[0, 0.2]], 'lead>nowhere': [[0, 1]] } });
     song.nodes.lead = { type: 'bus' };

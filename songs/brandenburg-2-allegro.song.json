@@ -73,36 +73,31 @@
       "drift": 3
     },
     "bell": {
-      "type": "subtractive",
-      "osc1": {
-        "wave": "sine",
-        "level": 1
-      },
-      "osc2": {
-        "wave": "sine",
-        "level": 0.35,
-        "octave": 1,
-        "semi": 9.69
-      },
-      "filter": {
-        "type": "lowpass",
-        "cutoff": 392,
-        "keyTrack": 1,
+      "type": "fm",
+      "algorithm": 1,
+      "op1": {
+        "ratio": 1,
+        "level": 1,
+        "velocity": 0.5,
         "env": {
-          "amount": 2.5,
+          "attack": 0.004,
+          "decay": 1.9,
+          "sustain": 0,
+          "release": 1
+        }
+      },
+      "op2": {
+        "ratio": 3.5,
+        "level": 0.4,
+        "env": {
           "attack": 0,
-          "decay": 1.2,
+          "decay": 2.25,
           "sustain": 0,
           "release": 1
         }
       },
       "amp": {
-        "attack": 0.004,
-        "decay": 1.5,
-        "sustain": 0,
-        "release": 1.2,
-        "level": 0.09,
-        "velocity": 0.5
+        "level": 0.09
       }
     },
     "pluck": {

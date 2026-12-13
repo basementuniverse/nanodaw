@@ -2,7 +2,7 @@ import { parseSong } from '../format/migrate';
 import type { Duration, Rate, Song, Tick } from '../format/types';
 import { fxShape, fxValues } from '../fx';
 import { buildSong, trackNotes, type BuiltSong } from '../graph/build';
-import { controlValues } from '../synth/subtractive';
+import { controlValues } from '../synth/instrument';
 import { Scheduler, songEnd } from './scheduler';
 
 export interface SongPlayerOptions {

@@ -1,4 +1,4 @@
-import type { SubtractivePatch } from '@basementuniverse/song-runtime';
+import type { FmPatch, Patch, WavetablePatch } from '@basementuniverse/song-runtime';
 
 // The Portal game's eight instruments (web/src/audio/synth/instruments.ts),
 // rebuilt as song patches. Levels, envelopes and filter shapes follow the
@@ -7,15 +7,19 @@ import type { SubtractivePatch } from '@basementuniverse/song-runtime';
 // (261.6 Hz). On top of the originals they get a little analog life: drift,
 // and slow free-running filter movement on the sustained sounds.
 //
-// The bell was a two-operator FM patch. FM comes in a later phase, so for
-// now it's a subtractive stand-in: a sine plus an inharmonic sine at 3.5×,
-// which a closing filter darkens over the ring, much as the FM index fell.
+// The bell is the game's two-operator FM patch: a modulator at 3.5× the
+// note, whose index falls over the ring as the carrier dies away.
+//
+// After the game's eight come starters for the other patch types: an FM
+// electric piano, and wavetable organ, choir and glass sounds.
 
 const C4 = 261.63;
 
 export type InstrumentName = 'lead' | 'soft' | 'pluck' | 'bell' | 'pad' | 'bass' | 'arp' | 'string';
 
-export const STARTER_PATCHES: Record<InstrumentName, SubtractivePatch> = {
+export type StarterName = InstrumentName | 'epiano' | 'organ' | 'choir' | 'glass';
+
+export const STARTER_PATCHES: Record<StarterName, Patch> = {
   // A warm, singing lead: two detuned saws through a soft filter
   lead: {
     type: 'subtractive',
@@ -63,19 +67,14 @@ export const STARTER_PATCHES: Record<InstrumentName, SubtractivePatch> = {
     drift: 2,
   },
 
-  // A glassy bell (a subtractive stand-in for the FM original)
+  // A glassy two-operator FM bell: the modulator's index falls from 0.4 as it rings
   bell: {
-    type: 'subtractive',
-    osc1: { wave: 'sine', level: 1 },
-    osc2: { wave: 'sine', level: 0.35, octave: 1, semi: 9.69 },
-    filter: {
-      type: 'lowpass',
-      cutoff: Math.round(C4 * 1.5),
-      keyTrack: 1,
-      env: { amount: 2.5, attack: 0, decay: 1.2, sustain: 0, release: 1 },
-    },
-    amp: { attack: 0.004, decay: 1.5, sustain: 0, release: 1.2, level: 0.09, velocity: 0.5 },
-  },
+    type: 'fm',
+    algorithm: 1,
+    op1: { ratio: 1, level: 1, velocity: 0.5, env: { attack: 0.004, decay: 1.9, sustain: 0, release: 1 } },
+    op2: { ratio: 3.5, level: 0.4, env: { attack: 0, decay: 2.25, sustain: 0, release: 1 } },
+    amp: { level: 0.09 },
+  } satisfies FmPatch,
 
   // A slow, wide pad: a unison saw behind a dark filter that drifts open and shut
   pad: {
@@ -129,4 +128,72 @@ export const STARTER_PATCHES: Record<InstrumentName, SubtractivePatch> = {
     lfo2: { wave: 'random', rate: '2/1', to: [['cutoff', 0.2]] },
     drift: 3,
   },
+
+  // An electric piano: two FM pairs, a warm body and a bright tine that fades
+  // fast, both brighter when played harder and mellower up the keyboard
+  epiano: {
+    type: 'fm',
+    algorithm: 5,
+    op1: { ratio: 1, level: 1, velocity: 0.6, keyScale: -0.3, env: { attack: 0.002, decay: 2.5, sustain: 0.15, release: 0.4 } },
+    op2: { ratio: 1, level: 1.2, velocity: 0.8, keyScale: -0.6, env: { attack: 0, decay: 1.2, sustain: 0.1, release: 0.3 } },
+    op3: { ratio: 1, detune: 4, level: 0.3, velocity: 0.6, keyScale: -0.3, env: { attack: 0.002, decay: 1.5, sustain: 0.1, release: 0.4 } },
+    op4: { ratio: 14, level: 0.6, velocity: 1, keyScale: -0.5, env: { attack: 0, decay: 0.08, sustain: 0, release: 0.08 } },
+    amp: { level: 0.1 },
+    lfo1: { wave: 'sine', rate: 4.5, to: [['amp', 0.1]] },
+    drift: 1,
+  } satisfies FmPatch,
+
+  // A soft drawbar organ: flutes blended towards a fuller registration, with a gentle wobble
+  organ: {
+    type: 'wavetable',
+    table: {
+      frames: [
+        [1, 0.4, 0, 0.15],
+        [1, 0.7, 0.5, 0.5, 0, 0.3, 0, 0.25, 0, 0, 0, 0.12],
+      ],
+      position: 0.35,
+    },
+    osc1: { level: 1 },
+    amp: { attack: 0.01, decay: 0.1, sustain: 1, release: 0.08, level: 0.06, velocity: 0.2 },
+    lfo1: { wave: 'sine', rate: 6, to: [['pitch', 3], ['amp', 0.06]] },
+    drift: 1,
+  } satisfies WavetablePatch,
+
+  // A choir pad: vowel-like frames from "oo" to "eh", wandering slowly between them
+  choir: {
+    type: 'wavetable',
+    table: {
+      frames: [
+        [1, 0.5, 0.15, 0.05],
+        [0.8, 0.9, 0.5, 0.25, 0.1, 0.05],
+        [0.6, 0.9, 1, 0.7, 0.4, 0.25, 0.3, 0.35, 0.25, 0.1, 0.05],
+        [0.5, 0.4, 0.6, 0.3, 0.2, 0.4, 0.5, 0.45, 0.3, 0.15, 0.1, 0.05],
+      ],
+      position: 0.55,
+    },
+    osc1: { level: 1, unison: { voices: 3, detune: 18, spread: 0.6 } },
+    filter: { type: 'lowpass', cutoff: Math.round(C4 * 5), resonance: 0.7, keyTrack: 0.5 },
+    amp: { attack: 0.35, decay: 0.5, sustain: 0.9, release: 0.8, level: 0.06, velocity: 0.4 },
+    lfo1: { wave: 'random', rate: '2/1', to: [['position', 0.25]] },
+    lfo2: { wave: 'sine', rate: 5, mode: 'note', delay: 0.3, fade: 0.6, to: [['pitch', 8]] },
+    drift: 3,
+  } satisfies WavetablePatch,
+
+  // Glass: a bright, bell-like attack that settles to a hollow tone, with a slow shimmer
+  glass: {
+    type: 'wavetable',
+    table: {
+      frames: [
+        [1, 0, 0, 0.3],
+        [0.6, 0, 0.8, 0, 0.5, 0, 0.35, 0, 0.2],
+        [0.3, 0.5, 0, 0.7, 0, 0, 0.5, 0.6, 0, 0, 0, 0.4],
+      ],
+      position: 0,
+      env: { amount: 0.7, attack: 0.02, decay: 1.5, sustain: 0.3, release: 1.5 },
+    },
+    osc1: { level: 1, unison: { voices: 2, detune: 8, spread: 0.5 } },
+    amp: { attack: 0.01, decay: 2.5, sustain: 0.4, release: 1.5, level: 0.07, velocity: 0.5 },
+    lfo2: { wave: 'triangle', rate: '2/1', to: [['position', 0.15]] },
+    drift: 2,
+  } satisfies WavetablePatch,
 };

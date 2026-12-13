@@ -1,4 +1,4 @@
-import { fxValues, type FxNode, type LfoTarget, type Song, type SubtractivePatch } from '@basementuniverse/song-runtime';
+import { fmAlgorithm, fxValues, type FmPatch, type FxNode, type LfoTarget, type Patch, type Song } from '@basementuniverse/song-runtime';
 import { setMasterGain, setPatchValue, updateTrack, type Path } from '../state/edits';
 import { setEdgeGain, setFxValue } from '../state/fx-edits';
 import { bipolarScale, curveScale, faderGain, formatDb, formatPan, linear, logScale, type Scale } from '../ui/controls';
@@ -48,7 +48,13 @@ export function lfoAmountRange(target: LfoTarget): Range {
       return { scale: bipolarScale(12, 2), default: 0, format: v => signed(v, 1, ' Q'), bipolar: true };
     case 'amp':
     case 'pan':
+    case 'position':
       return { scale: linear(0, 1), default: 0, format: percent };
+    case 'op1.level':
+    case 'op2.level':
+    case 'op3.level':
+    case 'op4.level':
+      return { scale: curveScale(0, 4, 2), default: 0, format: v => v.toFixed(2) };
     default:
       return { scale: linear(0, target.endsWith('width') ? 0.5 : 1), default: 0, format: percent };
   }
@@ -117,25 +123,67 @@ export const FX_RANGES: Record<FxNode['type'], Record<string, Range & { label: s
 };
 
 const OSC_NAMES = { osc1: 'Osc 1', osc2: 'Osc 2', osc3: 'Osc 3' } as const;
+const OPS = ['op1', 'op2', 'op3', 'op4'] as const;
+
+/** Operator levels: a carrier's is a level, 0 to 1; a modulator's an index, 0 to 10 */
+export const CARRIER_LEVEL: Range = { scale: curveScale(0, 1, 2), default: 1, format: level };
+export const MOD_INDEX: Range = { scale: curveScale(0, 10, 2), default: 1, format: v => `×${v.toFixed(2)}` };
+export const RATIO: Range = { scale: logScale(0.25, 16), default: 1, format: v => `${+v.toFixed(2)}:1` };
+const FINE: Range = { scale: bipolarScale(100, 2), default: 0, format: cents, bipolar: true };
+const OSC_LEVEL: Range = { scale: curveScale(0, 1, 2), default: 0.5, format: level };
+
+/** Whether an operator is heard in an FM patch's algorithm (otherwise it modulates) */
+export function isCarrier(patch: FmPatch, op: number): boolean {
+  return fmAlgorithm(patch.algorithm).carriers.includes(op);
+}
+
+interface PatchParam {
+  name: string;
+  label: string;
+  at: Path;
+  range: Range;
+  value: number | string;
+}
 
 /** The patch values the runtime can change live, with where each lives in the patch */
-function patchParams(patch: SubtractivePatch): { name: string; label: string; at: Path; range: Range; value: number | string }[] {
-  const list: { name: string; label: string; at: Path; range: Range; value: number | string }[] = [
-    { name: 'filter.cutoff', label: 'Cutoff', at: ['filter', 'cutoff'], range: CUTOFF, value: patch.filter.cutoff },
-    { name: 'filter.resonance', label: 'Resonance', at: ['filter', 'resonance'], range: RESONANCE, value: patch.filter.resonance ?? 0.7071 },
-    { name: 'amp.level', label: 'Amp level', at: ['amp', 'level'], range: { scale: curveScale(0, 1, 2), default: 0.4, format: level }, value: patch.amp.level },
-  ];
-  for (const name of ['osc1', 'osc2', 'osc3'] as const) {
-    const osc = patch[name];
-    if (!osc) continue;
-    const label = OSC_NAMES[name];
-    list.push({ name: `${name}.level`, label: `${label} level`, at: [name, 'level'], range: { scale: curveScale(0, 1, 2), default: 0.5, format: level }, value: osc.level });
-    if (osc.wave !== 'noise') {
-      list.push({ name: `${name}.detune`, label: `${label} fine`, at: [name, 'detune'], range: { scale: bipolarScale(100, 2), default: 0, format: cents, bipolar: true }, value: osc.detune ?? 0 });
+function patchParams(patch: Patch): PatchParam[] {
+  const list: PatchParam[] = [];
+  if (patch.filter) {
+    list.push(
+      { name: 'filter.cutoff', label: 'Cutoff', at: ['filter', 'cutoff'], range: CUTOFF, value: patch.filter.cutoff },
+      { name: 'filter.resonance', label: 'Resonance', at: ['filter', 'resonance'], range: RESONANCE, value: patch.filter.resonance ?? 0.7071 },
+    );
+  }
+  list.push({ name: 'amp.level', label: 'Amp level', at: ['amp', 'level'], range: { scale: curveScale(0, 1, 2), default: 0.4, format: level }, value: patch.amp.level });
+  if (patch.type === 'subtractive') {
+    for (const name of ['osc1', 'osc2', 'osc3'] as const) {
+      const osc = patch[name];
+      if (!osc) continue;
+      const label = OSC_NAMES[name];
+      list.push({ name: `${name}.level`, label: `${label} level`, at: [name, 'level'], range: OSC_LEVEL, value: osc.level });
+      if (osc.wave !== 'noise') list.push({ name: `${name}.detune`, label: `${label} fine`, at: [name, 'detune'], range: FINE, value: osc.detune ?? 0 });
+      if (osc.wave === 'pulse') {
+        list.push({ name: `${name}.width`, label: `${label} width`, at: [name, 'width'], range: { scale: linear(0.02, 0.98), default: 0.5, format: percent }, value: osc.width ?? 0.5 });
+      }
     }
-    if (osc.wave === 'pulse') {
-      list.push({ name: `${name}.width`, label: `${label} width`, at: [name, 'width'], range: { scale: linear(0.02, 0.98), default: 0.5, format: percent }, value: osc.width ?? 0.5 });
-    }
+  } else if (patch.type === 'fm') {
+    OPS.forEach((name, i) => {
+      const op = patch[name];
+      if (!op) return;
+      const label = `Op ${i + 1}`;
+      const carrier = isCarrier(patch, i + 1);
+      list.push(
+        { name: `${name}.level`, label: `${label} ${carrier ? 'level' : 'index'}`, at: [name, 'level'], range: carrier ? CARRIER_LEVEL : MOD_INDEX, value: op.level },
+        { name: `${name}.ratio`, label: `${label} ratio`, at: [name, 'ratio'], range: RATIO, value: op.ratio },
+        { name: `${name}.detune`, label: `${label} fine`, at: [name, 'detune'], range: FINE, value: op.detune ?? 0 },
+      );
+    });
+  } else {
+    list.push(
+      { name: 'table.position', label: 'Position', at: ['table', 'position'], range: { scale: linear(0, 1), default: 0, format: percent }, value: patch.table.position },
+      { name: 'osc1.level', label: 'Osc level', at: ['osc1', 'level'], range: OSC_LEVEL, value: patch.osc1.level },
+      { name: 'osc1.detune', label: 'Osc fine', at: ['osc1', 'detune'], range: FINE, value: patch.osc1.detune ?? 0 },
+    );
   }
   for (const name of ['lfo1', 'lfo2'] as const) {
     const lfo = patch[name];
@@ -150,7 +198,7 @@ function patchParams(patch: SubtractivePatch): { name: string; label: string; at
 }
 
 /** The param name ("filter.cutoff", "lfo1.pitch") of a value at a path in a patch, if it can move live */
-export function patchParamName(patch: SubtractivePatch, at: Path): string | null {
+export function patchParamName(patch: Patch, at: Path): string | null {
   const key = at.join('.');
   return patchParams(patch).find(p => p.at.join('.') === key)?.name ?? null;
 }
@@ -184,7 +232,7 @@ export function songParams(song: Song): ParamInfo[] {
       write: (s, v) => updateTrack(s, id, { pan: v }),
     });
     const patch = song.patches[track.patch];
-    if (patch?.type !== 'subtractive') continue;
+    if (!patch) continue;
     for (const p of patchParams(patch)) {
       params.push({
         ...p.range,
@@ -193,7 +241,7 @@ export function songParams(song: Song): ParamInfo[] {
         label: p.label,
         read: s => {
           const t = trackOf(s);
-          const current = t && (s.patches[t.patch] as SubtractivePatch | undefined);
+          const current = t && s.patches[t.patch];
           return numeric(current && patchParams(current).find(q => q.name === p.name)?.value);
         },
         write: (s, v) => {
