@@ -6,7 +6,7 @@ import { gridLines } from '../view/grid';
 import { noteIndex, visibleRange } from '../view/notes';
 import { TimeView, trackColour } from '../view/time-view';
 import { Fader, faderGain, formatDb, formatPan, Knob, linear } from './controls';
-import { Canvas, el } from './dom';
+import { Canvas, drag, el } from './dom';
 import { showError } from './dialogs';
 import { duplicateSelectedTrack, editMenuEntries, newTrack } from './edit-menu';
 import { icon } from './icons';
@@ -16,8 +16,11 @@ import { contextMenu, dropdown } from './menu';
 import { bindParam } from './param-menu';
 import { createRuler } from './ruler';
 import { theme } from './theme';
+import { createTimeScrollbar } from './time-scrollbar';
 
 export const ROW_HEIGHT = 58;
+/** A drag starts once the pointer has moved this far, in pixels */
+const DRAG_THRESHOLD = 3;
 
 /** Is a track heard, given mutes and solo? */
 export function audible(store: Store, track: Track): boolean {
@@ -116,13 +119,52 @@ export function createArrange(store: Store, engine: Engine) {
       ctx.fillStyle = theme.playhead;
       ctx.fillRect(Math.round(view.x(engine.position)), 0, 1, height);
     }
+    scrollbar.update();
   });
+  const scrollbar = createTimeScrollbar(
+    view,
+    () => songEnd(store.song) + store.song.ppq * 4 * 8,
+    () => {
+      fitted = false;
+      redraw();
+    },
+  );
 
-  lanes.element.addEventListener('pointerdown', e => {
-    const { y } = lanes.point(e);
-    const track = store.song.tracks[Math.floor(y / ROW_HEIGHT)];
+  const selectAt = (e: MouseEvent) => {
+    const track = store.song.tracks[Math.floor(lanes.point(e).y / ROW_HEIGHT)];
     if (track) store.setView({ selected: track.id });
+  };
+  lanes.element.addEventListener('pointerdown', e => {
+    // Shift+drag (or middle drag) pans: sideways in time, and up and down the tracks; a Shift+click still selects
+    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      e.preventDefault();
+      const start = { x: e.clientX, y: e.clientY };
+      let last = start;
+      let moved = false;
+      drag(
+        e,
+        m => {
+          if (!moved && Math.hypot(m.clientX - start.x, m.clientY - start.y) < DRAG_THRESHOLD) return;
+          if (!moved) lanes.element.classList.add('panning');
+          moved = true;
+          view.scroll(last.x - m.clientX);
+          body.scrollTop += last.y - m.clientY;
+          last = { x: m.clientX, y: m.clientY };
+          fitted = false;
+          redraw();
+        },
+        () => {
+          lanes.element.classList.remove('panning');
+          if (!moved && e.button === 0) selectAt(e);
+        },
+      );
+      return;
+    }
+    selectAt(e);
   });
+  // Shift held over the lanes: show that a drag will pan
+  lanes.element.addEventListener('pointermove', e => lanes.element.classList.toggle('pan-ready', e.shiftKey));
+  lanes.element.addEventListener('pointerleave', () => lanes.element.classList.remove('pan-ready'));
   // Double-click: show this place in the piano roll (pointer events don't count clicks, so this is its own event)
   lanes.element.addEventListener('dblclick', e => {
     store.setView({ dock: 'piano' });
@@ -143,7 +185,7 @@ export function createArrange(store: Store, engine: Engine) {
     },
     { passive: false },
   );
-  lanes.element.title = 'Click to select a track; double-click to open it in the piano roll. Ctrl+wheel zooms, Shift+wheel scrolls';
+  lanes.element.title = 'Click to select a track; double-click to open it in the piano roll. Shift+drag pans, Shift+wheel scrolls, Ctrl+wheel zooms';
 
   // ---- track list --------------------------------------------------------------
   const list = el('div', { class: 'track-list' });
@@ -188,6 +230,7 @@ export function createArrange(store: Store, engine: Engine) {
   const editButton = el('button', { class: 'menu-button small', text: 'Edit', title: 'Edit the bars between the locators, the song’s loop and end, and tracks' });
   const editMenu = dropdown(editButton, () => editMenuEntries(store), e => showError('Couldn’t do that', e));
   const lanesWrap = el('div', { class: 'lanes-wrap' }, lanes.element);
+  const body = el('div', { class: 'arrange-body' }, list, lanesWrap);
   const element = el(
     'section',
     { class: 'arrange' },
@@ -197,7 +240,8 @@ export function createArrange(store: Store, engine: Engine) {
       el('div', { class: 'arrange-corner' }, el('span', { class: 'label', text: 'Tracks' }), count, add, duplicate, editMenu, new LayerPreview(store, engine).element, fit),
       ruler.element,
     ),
-    el('div', { class: 'arrange-body' }, list, lanesWrap),
+    body,
+    el('div', { class: 'arrange-foot' }, el('div', { class: 'arrange-foot-corner' }), scrollbar.element),
   );
 
   let pianoFocus: ((tick: number) => void) | null = null;

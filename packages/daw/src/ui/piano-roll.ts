@@ -25,6 +25,7 @@ import { Canvas, drag, el } from './dom';
 import { dropdown, type MenuEntry } from './menu';
 import { createRuler } from './ruler';
 import { theme } from './theme';
+import { createTimeScrollbar } from './time-scrollbar';
 
 const MIN_KEY_HEIGHT = 5;
 const MAX_KEY_HEIGHT = 28;
@@ -42,8 +43,10 @@ let gestures = 0;
  *
  * - Click a note to select it (Shift adds or removes), drag to move it
  *   (Ctrl copies, Alt ignores the grid), drag its ends to resize.
- * - Drag in empty space to select a box of notes; click there to move the
- *   playhead. Double-click adds a note, or deletes one.
+ * - Drag in empty space to select a box of notes (Ctrl adds to the
+ *   selection); click there to move the playhead. Double-click adds a note,
+ *   or deletes one.
+ * - Shift+drag (or middle drag) pans, both ways.
  * - In Draw mode, drag in empty space to draw a note and click a note to
  *   delete it.
  * - Draw on the velocity lane to set velocities: the selected notes, or all.
@@ -280,7 +283,10 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
       ctx.textBaseline = 'middle';
       ctx.fillText(text, tx + 6, ty + 10);
     }
+    scrollbar.update();
   });
+  /** Room past the song's end to write into */
+  const scrollbar = createTimeScrollbar(view, () => songEnd(store.song) + store.song.ppq * 4 * 8, redraw);
 
   /** The note under a point, and which part of it: its ends resize it */
   function hit(p: { x: number; y: number }): { note: Note; part: Part } | null {
@@ -311,16 +317,16 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
     return { note: found, part: 'body' };
   }
 
-  function setCursor(p: { x: number; y: number } | null) {
+  function setCursor(p: { x: number; y: number } | null, shift = false) {
     const h = p && hit(p);
-    notes.element.style.cursor = !p ? '' : h ? (h.part === 'body' ? 'move' : 'ew-resize') : store.view.draw ? 'crosshair' : '';
+    notes.element.style.cursor = !p ? '' : shift ? 'grab' : h ? (h.part === 'body' ? 'move' : 'ew-resize') : store.view.draw ? 'crosshair' : '';
   }
 
   notes.element.addEventListener('pointermove', e => {
     if (e.buttons) return;
     const p = notes.point(e);
     const h = hit(p);
-    setCursor(p);
+    setCursor(p, e.shiftKey);
     if (h?.note !== hover?.note || h) {
       hover = h ? { note: h.note, ...p } : null;
       notes.invalidate();
@@ -331,25 +337,46 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
     notes.invalidate();
   });
 
-  notes.element.addEventListener('pointerdown', e => {
-    if (e.button === 1) {
-      // Middle drag pans both ways
-      e.preventDefault();
-      let last = { x: e.clientX, y: e.clientY };
-      drag(e, m => {
+  /** Shift+drag or middle drag pans both ways; `click` runs instead if the pointer doesn't move */
+  function pan(e: PointerEvent, click?: () => void) {
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY };
+    let last = start;
+    let moved = false;
+    drag(
+      e,
+      m => {
+        if (!moved && Math.hypot(m.clientX - start.x, m.clientY - start.y) < DRAG_THRESHOLD) return;
+        if (!moved) notes.element.style.cursor = 'grabbing';
+        moved = true;
         view.scroll(last.x - m.clientX);
         topKey += (m.clientY - last.y) / keyHeight;
         last = { x: m.clientX, y: m.clientY };
         redraw();
+      },
+      u => {
+        setCursor(notes.point(u), u.shiftKey);
+        if (!moved) click?.();
+      },
+    );
+  }
+
+  notes.element.addEventListener('pointerdown', e => {
+    if (e.button === 1) return pan(e);
+    if (e.button !== 0) return;
+    const track = selectedTrack();
+    const p = notes.point(e);
+    hover = null;
+    const h = track && hit(p);
+    if (e.shiftKey) {
+      // A Shift+click still adds a note to the selection (or takes it out), or moves the playhead
+      pan(e, () => {
+        if (track && h) grabNote(e, track, p, h.note, h.part);
+        else engine.seek(view.tick(p.x));
       });
       return;
     }
-    if (e.button !== 0) return;
-    const track = selectedTrack();
     if (!track) return;
-    const p = notes.point(e);
-    hover = null;
-    const h = hit(p);
     if (h) grabNote(e, track, p, h.note, h.part);
     else if (store.view.draw) drawNote(e, track, p);
     else selectBox(e, track, p);
@@ -458,7 +485,8 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
   /** Drag out a box to select notes; a click in empty space moves the playhead */
   function selectBox(e: PointerEvent, track: Track, p: { x: number; y: number }) {
     const transpose = track.transpose ?? 0;
-    const base = e.shiftKey ? selection(track) : new Set<Note>();
+    const add = e.ctrlKey || e.metaKey;
+    const base = add ? selection(track) : new Set<Note>();
     let moved = false;
     drag(
       e,
@@ -479,7 +507,7 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
         marquee = null;
         notes.invalidate();
         if (moved) return;
-        if (!e.shiftKey) store.setView({ notes: new Set() });
+        if (!add) store.setView({ notes: new Set() });
         engine.seek(view.tick(p.x));
       },
     );
@@ -843,9 +871,11 @@ export function createPianoRoll(store: Store, engine: Engine, onError: (e: unkno
     notes.element,
     el('div', { class: 'piano-corner velocity-label', text: 'Velocity' }),
     velocity.element,
+    el('div', { class: 'piano-corner scroll-corner' }),
+    scrollbar.element,
   );
   notes.element.title =
-    'Click a note to select it, drag to move (Ctrl copies, Alt ignores the grid), drag its end to resize. Drag in empty space to select, double-click to add or delete. Wheel scrolls; Ctrl+wheel zooms';
+    'Click a note to select it (Shift+click adds), drag to move (Ctrl copies, Alt ignores the grid), drag its end to resize. Drag in empty space to select (Ctrl adds), double-click to add or delete. Shift+drag pans; wheel scrolls; Ctrl+wheel zooms';
 
   function render() {
     drawButton.classList.toggle('on', store.view.draw);

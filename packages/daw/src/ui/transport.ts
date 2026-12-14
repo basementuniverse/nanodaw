@@ -12,6 +12,7 @@ import { icon } from './icons';
 import { dropdown, type MenuEntry } from './menu';
 import { showError, toast } from './dialogs';
 import { exportSongForGame, exportWav } from '../state/export';
+import { showShortcuts } from './shortcuts';
 import { importMidi } from './import-dialog';
 
 /** Ask before throwing away unsaved changes */
@@ -178,6 +179,7 @@ export function createTransport(store: Store, engine: Engine, recorder: Recorder
     tempo,
     el('div', { class: 'spacer' }),
     master,
+    el('button', { class: 'tool shortcuts-button', title: 'Keyboard shortcuts (?)', attrs: { 'aria-label': 'Keyboard shortcuts' }, on: { click: () => showShortcuts() } }, icon('keyboard')),
   );
 
   function render() {

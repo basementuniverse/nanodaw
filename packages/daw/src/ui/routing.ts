@@ -1,4 +1,4 @@
-import GraphBuilder, { type Edge as GraphEdge, type Graph, type Node as GraphNode, type PortSide, type PortType } from '@basementuniverse/graph-builder';
+import GraphBuilder, { type Edge as GraphEdge, type Graph, type Node as GraphNode, type PortSide, type PortType, type ToolMode } from '@basementuniverse/graph-builder';
 import { FX_TYPES, type FxNode, type FxType, type Song } from '@basementuniverse/song-runtime';
 import { dawUi, setGraphPositions } from '../state/edits';
 import { addEdge, addFx, edgeProblem, freeNodeId, NEW_FX, removeEdge, removeFx, SEND_FX } from '../state/fx-edits';
@@ -37,6 +37,7 @@ const LEFT = 'left' as PortSide;
 const RIGHT = 'right' as PortSide;
 const TOP = 'top' as PortSide;
 const BOTTOM = 'bottom' as PortSide;
+const PAN = 'pan' as ToolMode;
 
 const NODE_W = 184;
 const NODE_H = 62;
@@ -229,7 +230,7 @@ export function createRouting(store: Store, onError: (e: unknown) => void) {
       { class: 'routing-main' },
       canvas,
       el('div', { class: 'routing-tools' }, addMenu, macroButton),
-      el('div', { class: 'routing-help', text: 'Drag output → input to connect · drag a macro’s output to a node’s top input to set one of its values · Ctrl+click a connection to cut it · Delete removes an effect or macro · wheel zooms · drag space to pan' }),
+      el('div', { class: 'routing-help', text: 'Drag output → input to connect · drag a macro’s output to a node’s top input to set one of its values · Ctrl+click a connection to cut it · Delete removes an effect or macro · wheel zooms · Shift+drag pans' }),
     ),
     inspector.element,
   );
@@ -317,6 +318,8 @@ export function createRouting(store: Store, onError: (e: unknown) => void) {
     builder = new GraphBuilder<NodeData, EdgeData>(canvas, {
       gridSize: 28,
       showGrid: true,
+      // Shift+drag pans, as in the other views (Space plays and stops)
+      panKey: 'ShiftLeft',
       capabilities: { createNodes: false, createEdges: true, deleteNodes: true, deleteEdges: true, resizeNodes: false, moveNodes: true },
       canConnectPorts: ({ fromNode, fromPort, toNode, toPort }) => {
         const control = [fromPort.id, toPort.id];
@@ -380,6 +383,8 @@ export function createRouting(store: Store, onError: (e: unknown) => void) {
         },
       },
     });
+    // A grab cursor while Shift (or the middle button) has the graph panning
+    builder.on('toolChanged', ({ to }) => canvas.classList.toggle('panning', to === PAN));
     builder.on('nodeMoved', ({ nodeId, to }) => {
       if (applying) return;
       store.edit('Move node', s => setGraphPositions(s, { [nodeId]: [Math.round(to.x), Math.round(to.y)] }), { merge: `graph:${nodeId}` });
@@ -499,9 +504,9 @@ export function createRouting(store: Store, onError: (e: unknown) => void) {
         builder?.resize();
       } else builder?.stop();
     },
-    /** Graph canvas has keyboard focus (its own keys: Space pans, arrows move) */
-    owns(target: EventTarget | null) {
-      return target === canvas;
+    /** The graph canvas has keyboard focus and keeps this key (arrows and W/A/S/D move, Delete removes); Space still plays */
+    owns(e: KeyboardEvent) {
+      return e.target === canvas && e.code !== 'Space';
     },
   };
 }

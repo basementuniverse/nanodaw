@@ -66,7 +66,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - **The song:** loop those bars in the game, or end the song at the right locator. When it's set, stop looping, or end after the last note. With tempo changes, use one tempo.
   - **Delete** the selected track.
 - **Piano roll:** the selected track's notes, with the other tracks faintly behind, and a velocity lane. Hover a note for its pitch, position, length and velocity; click a key to hear it.
-  - **Select:** click a note (Shift+click adds or removes one), or drag a box in empty space (with Shift, it adds to the selection). Ctrl+A selects every note, Escape none. A click in empty space also moves the playhead.
+  - **Select:** click a note (Shift+click adds or removes one), or drag a box in empty space (with Ctrl, it adds to the selection). Ctrl+A selects every note, Escape none. A click in empty space also moves the playhead.
   - **Edit:** drag notes to move them (Ctrl+drag copies), and drag either end to resize. Double-click empty space to add a note, or a note to delete it. New notes take the length and velocity of the last note you touched.
   - **Draw mode** (the Draw button, or D): drag in empty space to draw a note as long as you drag, and click a note to delete it.
   - **Snap:** moves, resizes and new notes land on the grid chosen in the header. Auto follows the zoom; Alt while dragging ignores the grid.
@@ -160,8 +160,9 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   | Q, Shift+Q | Quantise starts, or starts and ends |
   | <code>`</code> | Computer keyboard on or off |
   | Delete | Remove the selected effect (routing) or automation point |
+  | ? | Keyboard shortcuts (also the keyboard button at the top right) |
 
-  In the views, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys.
+  In the views, Shift+drag (or a middle drag) pans, Ctrl+wheel zooms time, Shift+wheel scrolls sideways, and Alt+wheel zooms the piano roll's keys. The tracks and the piano roll have a scroll bar along the bottom.
 
 Edits go to the runtime through `SongPlayer.update(song)`. Patches (and which patch a track or zone plays), levels, pans, mutes, sends, notes, arpeggiators, effect values, zone settings, macro values and ranges, and automation change in place while the song plays. Other edits (adding or removing effects, zones or macro targets, rewiring, an effect's switches, tempo) rebuild the song and carry on from the same place.
 

@@ -12,7 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@basementuniverse/graph-builder": "^1.7.0",
+    "@basementuniverse/graph-builder": "^1.7.1",
     "@basementuniverse/song-runtime": "^0.2.0",
     "@basementuniverse/song-tools": "*"
   }

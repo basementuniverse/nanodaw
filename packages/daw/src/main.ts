@@ -13,6 +13,7 @@ import { duplicateRange, duplicateSelectedTrack } from './ui/edit-menu';
 import { importMidi } from './ui/import-dialog';
 import { el, typing } from './ui/dom';
 import { installParamMenus } from './ui/param-menu';
+import { showShortcuts } from './ui/shortcuts';
 import { confirmDiscard, createTransport, toggleLoop } from './ui/transport';
 import { paramInfo } from './view/params';
 import './styles.css';
@@ -128,7 +129,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
-  if (typing(e) || dock.routing.owns(e.target)) return;
+  if (typing(e) || dock.routing.owns(e)) return;
   // The computer keyboard as a piano: its keys come before the letter shortcuts
   if (e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (!e.repeat) live.setKeyboard(!live.keyboard);
@@ -201,6 +202,9 @@ window.addEventListener('keydown', e => {
       break;
     case 'arrowdown':
       selectBy(1);
+      break;
+    case '?':
+      showShortcuts();
       break;
     default:
       return;
