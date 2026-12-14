@@ -46,6 +46,12 @@ interface Step {
   notes: Selection;
 }
 
+/** Is `id` a node of the routing graph: a track, an effect, master or a macro? */
+function nodeExists(song: Song, id: string): boolean {
+  if (id === 'master' || song.nodes[id] || song.tracks.some(t => t.id === id)) return true;
+  return id.startsWith('macro.') && !!song.macros?.some(m => `macro.${m.id}` === id);
+}
+
 /** Edits within this long of each other, with the same merge key, are one undo step */
 const MERGE_WINDOW = 1500;
 const MAX_UNDO = 300;
@@ -223,8 +229,10 @@ export class Store {
     const ids = new Set(this.song.tracks.map(t => t.id));
     const selected = this.view.selected !== null && ids.has(this.view.selected) ? this.view.selected : (this.song.tracks[0]?.id ?? null);
     const solo = this.view.solo.filter(id => ids.has(id));
-    if (selected !== this.view.selected || solo.length !== this.view.solo.length) {
-      this.view = { ...this.view, selected, solo };
+    // The routing inspector's node goes when it does (else a new effect would be added "after" it)
+    const node = this.view.node !== null && nodeExists(this.song, this.view.node) ? this.view.node : null;
+    if (selected !== this.view.selected || solo.length !== this.view.solo.length || node !== this.view.node) {
+      this.view = { ...this.view, selected, solo, node };
       return true;
     }
     return false;

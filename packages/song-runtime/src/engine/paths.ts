@@ -1,6 +1,6 @@
-import type { AnyPatch, Duration, Rate, Song, Track } from '../format/types';
+import type { AnyPatch, Duration, Patch, Rate, Song, Track } from '../format/types';
 import { fxValues } from '../fx';
-import { controlValues } from '../synth/instrument';
+import { controlValues, noteValues } from '../synth/instrument';
 import { zonePatches } from '../synth/stack';
 
 // Every value in a song that can change while it plays, by the path the
@@ -34,15 +34,20 @@ export function liveValues(song: Song): [path: string, value: number | Duration 
       for (const { zone, patch: zonePatch } of zonePatches(patch, song.patches)) {
         const at = `${track.id}.${zone.id}`;
         values.push([`${at}.gain`, zone.gain ?? 1], [`${at}.pan`, zone.pan ?? 0]);
-        for (const [name, value] of controlValues(zonePatch)) values.push([`${at}.${name}`, value]);
+        for (const [name, value] of synthValues(zonePatch)) values.push([`${at}.${name}`, value]);
       }
-    } else for (const [name, value] of controlValues(patch)) values.push([`${track.id}.${name}`, value]);
+    } else for (const [name, value] of synthValues(patch)) values.push([`${track.id}.${name}`, value]);
   }
   for (const [id, def] of Object.entries(song.nodes)) for (const [name, value] of fxValues(def)) values.push([`${id}.${name}`, value]);
   for (const [from, to, level] of song.edges) values.push([`${from}>${to}`, level ?? 1]);
   values.push(['master.gain', song.master?.gain ?? 1]);
   for (const macro of song.macros ?? []) values.push([`macro.${macro.id}`, macro.value]);
   return values;
+}
+
+/** A synth patch's values: the ones that move sounding notes, then the ones each note reads as it starts */
+function synthValues(patch: Patch): [string, number | Rate][] {
+  return [...controlValues(patch), ...noteValues(patch)];
 }
 
 /** Every live value's path */

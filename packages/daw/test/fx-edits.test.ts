@@ -47,6 +47,24 @@ describe('effect and routing edits', () => {
     expect(edgeProblem(song, 'delay', 't1')).toMatch(/no input/);
     expect(edgeProblem(song, 'master', 'delay')).toMatch(/end/);
     expect(addEdge(chained, 'delay', 'reverb')).toBe(chained);
+    expect(edgeProblem(song, 'gone', 'reverb')).toMatch(/no gone/);
+  });
+
+  it('never leaves an edge from an effect that’s gone', () => {
+    // A bus added, removed, then an effect added "after" it (it was still selected)
+    const removed = removeFx(addFx(newSong(), 'bus', NEW_FX.bus), 'bus');
+    const next = addFx(removed, 'reverb2', NEW_FX.reverb, { after: 'bus' });
+    expect(next.edges.some(([from]) => from === 'bus')).toBe(false);
+    expect(validateSong(next).errors).toEqual([]);
+  });
+
+  it('forgets the routing selection when its node goes', () => {
+    const store = new Store(addFx(newSong(), 'bus', NEW_FX.bus), { node: 'bus' });
+    store.edit('Remove bus', s => removeFx(s, 'bus'));
+    expect(store.view.node).toBeNull();
+    store.setView({ node: 't1' });
+    store.edit('Add filter', s => addFx(s, 'filter', NEW_FX.filter));
+    expect(store.view.node).toBe('t1');
   });
 
   it('removing a connection removes its automation', () => {
@@ -88,7 +106,25 @@ describe('the param catalogue', () => {
     const send = paramInfo(song, 't1>delay')!;
     expect(send.read(send.write(song, 0.5))).toBe(0.5);
     expect(patchParamName(song.patches.basic as never, ['filter', 'cutoff'])).toBe('filter.cutoff');
-    expect(patchParamName(song.patches.basic as never, ['filter', 'keyTrack'])).toBeNull();
+    expect(patchParamName(song.patches.basic as never, ['filter', 'keyTrack'])).toBe('filter.keyTrack');
+    expect(patchParamName(song.patches.basic as never, ['voices'])).toBeNull();
+  });
+
+  it('lists the values each note reads as it starts, for automation, macros and MIDI learn', () => {
+    const song = newSong();
+    const decay = paramInfo(song, 't1.amp.decay')!;
+    expect(decay.note).toBe(true);
+    const next = decay.write(song, 1.5);
+    expect(next.patches.basic).toMatchObject({ amp: { decay: 1.5 } });
+    expect(decay.read(next)).toBe(1.5);
+    expect(paramInfo(song, 't1.filter.cutoff')!.note).toBeUndefined();
+    // The filter envelope's values, once it has one
+    const withEnv = paramInfo(song, 't1.filter.cutoff')!.write(song, 1000);
+    const patched = { ...withEnv, patches: { ...withEnv.patches, basic: { ...withEnv.patches.basic, filter: { type: 'lowpass', cutoff: 1000, env: { amount: 2, attack: 0, decay: 0.4, sustain: 0.2, release: 0.3 } } } } } as Song;
+    expect(paramInfo(patched, 't1.filter.env.decay')?.label).toBe('Filter env decay');
+    // A macro can set one: the validator knows the path
+    const macro = { ...patched, macros: [{ id: 'm', value: 0.5, to: [['t1.filter.env.decay', 0.1, 2, 'exp']] }] } as Song;
+    expect(validateSong(macro).warnings).toEqual([]);
   });
 });
 

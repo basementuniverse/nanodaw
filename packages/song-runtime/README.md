@@ -147,7 +147,9 @@ code as live playback.
 - `livePaths(song)` and `liveValues(song)`: every value that can move while
   the song plays, by its path (`v1.filter.cutoff`, `reverb.mix`,
   `macro.tension`). `usedPatches(song)` names the patches the song's
-  tracks and stacks play.
+  tracks and stacks play. `noteValues(patch)` lists a patch's values that
+  each note reads as it starts (`amp.attack`, `filter.env.decay`): a lane
+  or macro on one sets it note by note.
 - Tempo and time helpers: `TempoMap`, `barBeatAt`, `barToTick`,
   `songEnd`, `noteValueToBeats`.
 

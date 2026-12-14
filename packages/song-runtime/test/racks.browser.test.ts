@@ -157,6 +157,31 @@ describe('macros', () => {
   });
 });
 
+describe('note values', () => {
+  // Two one-second notes; the second's level over its first 0.2 s, against the first's
+  const notes: Song['tracks'][0]['notes'] = [[0, 192, 57, 100], [192, 192, 57, 100]];
+  const onset = (data: Float32Array) => level(data, 1.02, 1.2, A3) / level(data, 0.02, 0.2, A3);
+
+  it('take an automation lane’s value as each note starts', async () => {
+    // A slow attack from the second note on: the first keeps its fast one
+    const song = sineSong(notes, { automation: { 's.amp.attack': [[0, 0.005], [192, 2, 'step']] } });
+    expect(onset(await render(song))).toBeLessThan(0.15);
+    expect(onset(await render(sineSong(notes)))).toBeGreaterThan(0.9);
+  });
+
+  it('are set by a macro, and its lane', async () => {
+    const macro: Macro = { id: 'm', value: 0, to: [['s.amp.attack', 0.005, 2, 'exp']] };
+    expect(onset(await render(sineSong(notes, { macros: [macro] })))).toBeGreaterThan(0.9);
+    const laned = sineSong(notes, { macros: [macro], automation: { 'macro.m': [[0, 0], [192, 1, 'step']] } });
+    expect(onset(await render(laned))).toBeLessThan(0.15);
+  });
+
+  it('in a stack zone, by the zone’s path', async () => {
+    const song = stackSong([{}], notes, { automation: { 's.z1.amp.attack': [[0, 0.005], [192, 2, 'step']] } });
+    expect(onset(await render(song))).toBeLessThan(0.15);
+  });
+});
+
 describe('stacks and macros, live', () => {
   it('applies edits in place, rebuilds when zones or targets change, and lets the game set macros', async () => {
     const ctx = new AudioContext();

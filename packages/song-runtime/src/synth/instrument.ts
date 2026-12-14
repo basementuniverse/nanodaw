@@ -1,4 +1,4 @@
-import type { AnyPatch, Lfo, LfoName, LfoTarget, Patch, Rate } from '../format/types';
+import type { AnyPatch, Env, Lfo, LfoName, LfoTarget, Patch, Rate } from '../format/types';
 import type { ParamRegistry } from '../engine/params';
 import { holdAt, midiToHz } from '../util/math';
 import { hash, stream } from '../util/random';
@@ -21,6 +21,10 @@ import { wavetable } from './wavetable';
 // start later. Filter modulation (envelope, key tracking, velocity, LFOs)
 // drives the biquad's `detune`, in cents, so it moves in octaves as on an
 // analog synth. Free LFOs run once per track; note LFOs restart per voice.
+//
+// Values a note only reads as it starts (envelopes, velocity and key
+// response, unison spread, glide: see `noteValues`) aren't controls. Each
+// note asks the registry whether automation or a macro sets them then.
 //
 // The patch can be swapped while playing (`setPatch`), for one of the same
 // type: the next notes use it, and its continuous values reach sounding
@@ -59,6 +63,65 @@ export function controlValues(patch: Patch): [name: string, value: number | Rate
     for (const [target, amount] of lfo.to) values.push([`${name}.${target}`, amount]);
   }
   return values;
+}
+
+/**
+ * Every value of a patch that a note reads as it starts, by name: its path
+ * in the patch ("amp.attack", "filter.env.decay", "op2.keyScale",
+ * "osc1.unison.detune", "glide"). A note keeps the value it started with.
+ * Registered as `${trackId}.${name}`, alongside `controlValues`. Only
+ * values the patch uses are listed (glide when it's mono, a note LFO's
+ * delay and fade).
+ */
+export function noteValues(patch: Patch): [name: string, value: number][] {
+  const values: [string, number][] = [];
+  const env = (at: string, e: Env) =>
+    values.push([`${at}.attack`, e.attack], [`${at}.decay`, e.decay], [`${at}.sustain`, e.sustain], [`${at}.release`, e.release]);
+  if (patch.type === 'fm') {
+    for (const name of OPS) {
+      const op = patch[name];
+      if (!op) continue;
+      env(`${name}.env`, op.env);
+      values.push([`${name}.velocity`, op.velocity ?? 0], [`${name}.keyScale`, op.keyScale ?? 0]);
+    }
+  } else {
+    env('amp', patch.amp);
+    values.push(['amp.velocity', patch.amp.velocity ?? 0.5]);
+  }
+  const f = patch.filter;
+  if (f) {
+    values.push(['filter.keyTrack', f.keyTrack ?? 0], ['filter.velocity', f.velocity ?? 0]);
+    if (f.env) {
+      values.push(['filter.env.amount', f.env.amount]);
+      env('filter.env', f.env);
+    }
+  }
+  if (patch.type === 'wavetable' && patch.table.env) {
+    values.push(['table.env.amount', patch.table.env.amount]);
+    env('table.env', patch.table.env);
+  }
+  const oscs = patch.type === 'subtractive' ? [patch.osc1, patch.osc2, patch.osc3] : patch.type === 'wavetable' ? [patch.osc1] : [];
+  oscs.forEach((osc, i) => {
+    const unison = osc?.unison;
+    if (unison && unison.voices > 1) values.push([`osc${i + 1}.unison.detune`, unison.detune], [`osc${i + 1}.unison.spread`, unison.spread]);
+  });
+  if ((patch.voices ?? 8) === 1) values.push(['glide', patch.glide ?? 0]);
+  values.push(['drift', patch.drift ?? 0]);
+  for (const name of LFOS) {
+    const lfo = patch[name];
+    if (lfo?.mode === 'note') values.push([`${name}.delay`, lfo.delay ?? 0], [`${name}.fade`, lfo.fade ?? 0]);
+  }
+  return values;
+}
+
+/** A copy of a patch with one value changed, at a path of keys */
+function withValue<T>(target: T, path: string[], value: number): T {
+  const [key, ...rest] = path;
+  const node = target as Record<string, unknown>;
+  if (!rest.length) return { ...node, [key]: value } as T;
+  const child = node[key];
+  if (typeof child !== 'object' || child === null) return target;
+  return { ...node, [key]: withValue(child, rest, value) } as T;
 }
 
 /** The longest release in a patch: how long its notes ring after they end */
@@ -110,6 +173,8 @@ export class Instrument implements TrackSound {
   private readonly owned: AudioScheduledSourceNode[] = [];
   /** The free LFO chain between `level` and `output` */
   private chain: Chain | null = null;
+  /** The patch's note values (`noteValues`), which automation or a macro may set as each note starts */
+  private noteNames: string[] = [];
 
   public constructor(
     private readonly ctx: BaseAudioContext,
@@ -155,6 +220,11 @@ export class Instrument implements TrackSound {
       if (name.endsWith('.rate')) this.params.addRate(`${this.id}.${name}`, c.offset, value);
       else this.params.add(`${this.id}.${name}`, c.offset, value as number);
     }
+    this.noteNames = noteValues(patch).map(([name, value]) => {
+      const path = `${this.id}.${name}`;
+      if (!this.params.get(path)) this.params.addNote(path, value);
+      return name;
+    });
     // Shared by every tremolo
     if (LFOS.some(n => patch[n]?.to.some(([target]) => target === 'amp'))) this.half();
     if (this.chain?.key !== freeChainKey(patch)) this.buildChain(time);
@@ -261,16 +331,26 @@ export class Instrument implements TrackSound {
     return out;
   }
 
+  /** The patch as a note starting at a context time plays it: with the note values automation and macros set then */
+  private patchAt(time: number): Patch {
+    let patch = this.patch;
+    for (const name of this.noteNames) {
+      const value = this.params.noteValue(`${this.id}.${name}`, time);
+      if (value !== undefined && Number.isFinite(value)) patch = withValue(patch, name.split('.'), value);
+    }
+    return patch;
+  }
+
   /** Start a note; `end` is when it's released, or Infinity to hold it until `noteOff` */
   public noteOn(time: number, key: number, velocity: number, end: number, noteSeed: number): Voice {
-    const patch = this.patch;
+    const patch = this.patchAt(time);
     // Forget voices that have finished
     this.voices = this.voices.filter(v => v.stopTime > time);
 
     const maxVoices = Math.max(1, patch.voices ?? 8);
     if (maxVoices === 1 && this.voices.length) {
       const current = this.voices[this.voices.length - 1];
-      if (current.end > time && !current.ended) return this.legato(current, time, key, end);
+      if (current.end > time && !current.ended) return this.legato(current, patch, time, key, end);
     }
     while (this.voices.length >= maxVoices) {
       const oldest = this.voices.shift()!;
@@ -281,7 +361,7 @@ export class Instrument implements TrackSound {
     // FM operators take velocity themselves
     const sensitivity = patch.type === 'fm' ? 0 : (patch.amp.velocity ?? 0.5);
     const voice = new Voice(time, end, key, 1 - sensitivity + sensitivity * v);
-    this.build(voice, time, key, v, noteSeed);
+    this.build(voice, patch, time, key, v, noteSeed);
     this.voices.push(voice);
     if (Number.isFinite(end)) this.noteOff(voice, end);
     return voice;
@@ -314,8 +394,8 @@ export class Instrument implements TrackSound {
   }
 
   /** Mono legato: keep the voice and its envelopes, and glide to the new pitch */
-  private legato(voice: Voice, time: number, key: number, end: number): Voice {
-    const glide = this.patch.glide ?? 0;
+  private legato(voice: Voice, patch: Patch, time: number, key: number, end: number): Voice {
+    const glide = patch.glide ?? 0;
     const hz = midiToHz(key);
     const to = (param: AudioParam, value: number) => {
       if (glide > 0) param.setTargetAtTime(value, time, glide / 3);
@@ -339,9 +419,8 @@ export class Instrument implements TrackSound {
     return voice;
   }
 
-  private build(voice: Voice, time: number, key: number, v: number, noteSeed: number) {
+  private build(voice: Voice, patch: Patch, time: number, key: number, v: number, noteSeed: number) {
     const ctx = this.ctx;
-    const patch = this.patch;
     const rand = stream(this.seed, this.id, noteSeed);
     const freq = midiToHz(key);
 

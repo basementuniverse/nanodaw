@@ -1,5 +1,6 @@
-import type { Duration, Rate } from '../format/types';
+import type { Duration, MacroTarget, Rate } from '../format/types';
 import type { TempoMap } from '../time/tempo-map';
+import { macroValue } from './macros';
 
 export interface ParamEntry {
   /** Every AudioParam this path drives; automation writes to all of them */
@@ -12,6 +13,16 @@ export interface ParamEntry {
   synced?: { value: Duration | Rate; kind: 'duration' | 'rate' };
   /** The id of the macro that sets this value: then its own value and automation are ignored */
   driven?: string;
+  /**
+   * A value each note reads as it starts (an envelope time, a velocity
+   * amount), with no AudioParam: `params` is empty, and a note keeps the
+   * value it started with. See `noteValue`.
+   */
+  note?: boolean;
+  /** A note value's range, when a macro sets it */
+  target?: MacroTarget;
+  /** A macro moved by `SongPlayer.setMacro`: where it is, until the song's value or its lane takes over again */
+  live?: number;
 }
 
 /**
@@ -20,6 +31,8 @@ export interface ParamEntry {
  */
 export class ParamRegistry {
   public readonly entries = new Map<string, ParamEntry>();
+  /** While the song plays: an automation lane's value at a context time (the scheduler sets this) */
+  public laneAt: ((path: string, time: number) => number | undefined) | null = null;
 
   public constructor(private tempo: TempoMap) {}
 
@@ -27,6 +40,27 @@ export class ParamRegistry {
     const list = Array.isArray(params) ? params : [params];
     for (const p of list) p.value = value;
     this.entries.set(path, { params: list, value });
+  }
+
+  /** A value read as each note starts, such as an envelope's decay */
+  public addNote(path: string, value: number) {
+    this.entries.set(path, { params: [], value, note: true });
+  }
+
+  /**
+   * What a note starting at a context time takes for a note value, when
+   * something other than the patch sets it: a macro (where it is then) or
+   * an automation lane. Undefined when the patch's own value stands.
+   */
+  public noteValue(path: string, time: number): number | undefined {
+    const entry = this.entries.get(path);
+    if (!entry?.note) return undefined;
+    if (entry.driven) {
+      const macro = this.entries.get(`macro.${entry.driven}`);
+      const x = macro?.live ?? this.laneAt?.(`macro.${entry.driven}`, time) ?? macro?.value;
+      return x === undefined || !entry.target ? undefined : macroValue(entry.target, x);
+    }
+    return this.laneAt?.(path, time);
   }
 
   /** A time in seconds or a note value, such as a delay time */

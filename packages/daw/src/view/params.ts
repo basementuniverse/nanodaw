@@ -1,4 +1,4 @@
-import { fmAlgorithm, fxValues, type AnyPatch, type FmPatch, type FxNode, type LfoTarget, type Patch, type Song } from '@basementuniverse/song-runtime';
+import { fmAlgorithm, fxValues, noteValues, type AnyPatch, type FmPatch, type FxNode, type LfoTarget, type Patch, type Song } from '@basementuniverse/song-runtime';
 import { setMasterGain, setPatchValue, setZone, updateTrack, type Path } from '../state/edits';
 import { macroName, macroPath, setMacroValue } from '../state/macro-edits';
 import { setEdgeGain, setFxValue } from '../state/fx-edits';
@@ -6,10 +6,18 @@ import { bipolarScale, curveScale, faderGain, formatDb, formatPan, linear, logSc
 import { cents, decibels, hertz, level, millis, octaves, percent, quality, seconds, signed } from './format';
 
 // Every value in a song that can move while it plays: what automation
-// lanes and MIDI learn can drive. Each has the param path the runtime
-// knows it by ("lead.filter.cutoff", "reverb.mix", "lead>delay",
+// lanes, macros and MIDI learn can drive. Each has the param path the
+// runtime knows it by ("lead.filter.cutoff", "reverb.mix", "lead>delay",
 // "master.gain"), a range for knobs and lanes, and how to read and write
-// it in the song.
+// it in the song. Some synth values (envelopes, velocity and key response,
+// glide) are "note values": each note takes the value as it starts.
+//
+// Left out on purpose: choices and counts (waves, filter types and slopes,
+// voices, unison voices, octave and semitone, LFO targets, algorithm, delay
+// ping-pong, chorus voices, phaser stages), which aren't a continuous
+// value; and a reverb's decay, size and damping, which shape its impulse
+// response: changing one renders a new one, which can't be done smoothly
+// while it plays.
 
 export interface Range {
   scale: Scale;
@@ -24,6 +32,8 @@ export interface ParamInfo extends Range {
   /** Who it belongs to: a track's name, an effect's id, "Master" */
   group: string;
   label: string;
+  /** Read as each note starts, rather than moving notes already sounding */
+  note?: boolean;
   /** The value in the song; NaN when it's tempo-synced (a note value) */
   read(song: Song): number;
   write(song: Song, value: number): Song;
@@ -37,6 +47,9 @@ const RESONANCE: Range = { scale: logScale(0.3, 24), default: 0.7071, format: qu
 const LFO_RATE: Range = { scale: logScale(0.02, 40), default: 2, format: hertz };
 const LOW_CUT: Range = { scale: logScale(20, 2000), default: 20, format: hertz };
 const TONE: Range = { scale: logScale(200, 20000), default: 20000, format: hertz };
+/** Envelope stage times, and sustain levels */
+export const ENV_TIME: Range = { scale: curveScale(0, 10, 3), default: 0.01, format: seconds };
+export const SUSTAIN: Range = { scale: linear(0, 1), default: 0.7, format: percent };
 
 /** LFO amounts in a patch: range and units per target */
 export function lfoAmountRange(target: LfoTarget): Range {
@@ -144,6 +157,55 @@ interface PatchParam {
   at: Path;
   range: Range;
   value: number | string;
+  note?: boolean;
+}
+
+/** Envelopes in a patch, by where they are: label, and the editor's defaults for decay, sustain and release */
+const ENVS: Record<string, [label: string, decay: number, sustain: number, release: number]> = {
+  amp: ['Amp', 0.3, 0.7, 0.3],
+  'filter.env': ['Filter env', 0.4, 0.2, 0.3],
+  'table.env': ['Position env', 0.8, 0.2, 0.5],
+  'op1.env': ['Op 1', 0.5, 0.3, 0.4],
+  'op2.env': ['Op 2', 0.5, 0.3, 0.4],
+  'op3.env': ['Op 3', 0.5, 0.3, 0.4],
+  'op4.env': ['Op 4', 0.5, 0.3, 0.4],
+};
+
+const NOTE_PARAMS: Record<string, [label: string, range: Range]> = {
+  'amp.velocity': ['Amp velocity', { scale: linear(0, 1), default: 0.5, format: percent }],
+  'filter.keyTrack': ['Filter key tracking', { scale: linear(0, 1), default: 0, format: percent }],
+  'filter.velocity': ['Filter velocity', { scale: curveScale(0, 4, 2), default: 0, format: v => `${v.toFixed(2)} oct` }],
+  'filter.env.amount': ['Filter env amount', { scale: bipolarScale(8, 2), default: 0, format: octaves, bipolar: true }],
+  'table.env.amount': ['Position env amount', { scale: bipolarScale(1, 1), default: 0, format: v => signed(v * 100, 0, '%'), bipolar: true }],
+  glide: ['Glide', { scale: curveScale(0, 1, 2), default: 0, format: seconds }],
+  drift: ['Drift', { scale: curveScale(0, 30, 2), default: 0, format: v => `${v.toFixed(1)} ct` }],
+};
+
+/** Label and range for one of a patch's note values (see the runtime's `noteValues`) */
+function noteParam(patch: Patch, name: string): [label: string, range: Range] | null {
+  if (NOTE_PARAMS[name]) return NOTE_PARAMS[name];
+  let m = /^(.+)\.(attack|decay|sustain|release)$/.exec(name);
+  if (m && ENVS[m[1]]) {
+    const [label, decay, sustain, release] = ENVS[m[1]];
+    const stage = m[2];
+    const range = stage === 'sustain' ? { ...SUSTAIN, default: sustain } : { ...ENV_TIME, default: stage === 'decay' ? decay : stage === 'release' ? release : ENV_TIME.default };
+    return [`${label} ${stage}`, range];
+  }
+  if ((m = /^op(\d)\.(velocity|keyScale)$/.exec(name))) {
+    return m[2] === 'velocity'
+      ? [`Op ${m[1]} velocity`, { scale: linear(0, 1), default: 0, format: percent }]
+      : [`Op ${m[1]} key scaling`, { scale: bipolarScale(2, 1), default: 0, format: v => `${signed(v, 2, '')}/oct`, bipolar: true }];
+  }
+  if ((m = /^(osc\d)\.unison\.(detune|spread)$/.exec(name))) {
+    const osc = patch.type === 'wavetable' ? 'Osc' : OSC_NAMES[m[1] as keyof typeof OSC_NAMES];
+    return m[2] === 'detune'
+      ? [`${osc} unison spread`, { scale: curveScale(0, 100, 2), default: 20, format: v => `${Math.round(v)} ct` }]
+      : [`${osc} unison stereo`, { scale: linear(0, 1), default: 0.5, format: percent }];
+  }
+  if ((m = /^lfo(\d)\.(delay|fade)$/.exec(name))) {
+    return [`LFO ${m[1]} ${m[2]}`, { scale: curveScale(0, 4, 2), default: 0, format: seconds }];
+  }
+  return null;
 }
 
 /** The patch values the runtime can change live, with where each lives in the patch */
@@ -194,6 +256,11 @@ function patchParams(patch: Patch): PatchParam[] {
     lfo.to.forEach(([target, amount], i) => {
       list.push({ name: `${name}.${target}`, label: `${label} → ${target}`, at: [name, 'to', i, 1], range: lfoAmountRange(target), value: amount });
     });
+  }
+  // Values each note takes as it starts: the runtime decides which there are
+  for (const [name, value] of noteValues(patch)) {
+    const known = noteParam(patch, name);
+    if (known) list.push({ name, label: known[0], at: name.split('.'), range: known[1], value, note: true });
   }
   return list;
 }
@@ -354,6 +421,7 @@ function synthParams(
       path: `${prefix}${p.name}`,
       group,
       label: `${labelPrefix}${p.label}`,
+      note: p.note,
       read: s => {
         const current = source(s)?.patch;
         return numeric(current && current.type !== 'stack' ? patchParams(current).find(q => q.name === p.name)?.value : undefined);

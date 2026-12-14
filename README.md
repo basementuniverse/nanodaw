@@ -96,7 +96,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
     - drag a knob up or down (Shift for fine), or use the wheel or the arrow keys; double-click resets it;
     - edits apply while the song plays, to notes already sounding as well as new ones. Switching a track to a patch of another type rebuilds the song;
     - the round light on a panel turns that part on or off.
-    - Every knob that moves while the song plays (FM ratios and indexes and the wavetable position included) can be automated and MIDI-learned.
+    - Every continuous knob can be automated, MIDI-learned and put on a macro: FM ratios and indexes and the wavetable position included. Envelope times and amounts, velocity and key response, unison spread, glide, drift and a note LFO's delay and fade are note values: each note takes the value there is as it starts, and keeps it. Choices and counts (waves, slopes, voices, octave, semitone) aren't automatable.
   - **Patch management:** the header picks the track's patch and renames it. New gives the track a basic subtractive, FM or wavetable patch, a stack of this one (below), or a copy of a starter patch, and Duplicate a copy of this one. Remove unused deletes patches nothing plays. It warns when a patch is shared, since edits change every track (and stack) that uses it.
   - **Stacks** layer and split: one track plays several patches at once, each over its own **zone** of keys and velocities (Reason's Combinator calls these layers and splits; minidaw calls them zones, because a *layer* is a stem the game fades). New → Stack turns the track's patch into a stack with one zone playing it, so it sounds the same as before. The rack on top of the Patch tab has a row per zone:
     - the patch it plays (any patch in the song, but not another stack), and + Zone adds one: a patch from this song, a new one or a starter patch;
@@ -208,7 +208,7 @@ Other entry points:
   - FM (`fm.ts`): four operators in eight algorithms. An operator's frequency is its ratio control times the note's, and a modulator drives the frequency of the operators it feeds by its index times its own frequency. Operators start in phase, so every note has the same tone;
   - wavetable (`wavetable.ts`): one `PeriodicWave` per frame, all playing in phase; a waveshaper per frame turns the position signal into that frame's weight, so the position can sweep sounding notes;
   - shared by all three: an optional 12 or 24 dB filter with an envelope, key tracking and velocity, an amp ADSR (FM's carriers have their own), mono legato with glide, two LFOs (free per track or restarting per note), and seeded drift and random start phase.
-  - Every continuous parameter is a control signal shared by all of a track's voices, so automation moves notes that are already sounding too.
+  - Every continuous parameter is a control signal shared by all of a track's voices, so automation moves notes that are already sounding too. Values a note only reads as it starts (envelopes, velocity and key response, unison spread, glide, drift: `noteValues`) aren't signals: each note asks the param registry whether a lane or a macro sets them at its start time.
 - **Effects** (`src/fx`):
   - a tempo-synced ping-pong delay with tone, low cut and wow;
   - a reverb with a generated, seeded impulse response (decay, size, damping, pre-delay);
@@ -240,6 +240,8 @@ Other entry points:
 - **Ducking:** there's no sidechain compressor; ducking is planned as automation on a track's level.
 - **Arpeggiator:** a live phrase keeps the tempo it started at, and its rhythm counts on past a loop's jump back (so a rhythm only lines up across the loop when the loop is a whole number of its repeats). Playback has neither limit.
 - **Stacks:** each zone is a full instrument, so a stack of three zones costs what three tracks do. Zones go into the track's own output, so they share its effects and sends: there are no effects per zone yet, and no crossfades between velocity ranges. Macros are the song's, not a stack's, so a stack copied into another song leaves its macros behind.
+- **Note values:** automating an envelope time or another note value (see Synths) changes notes as they start, not notes already sounding, and a long note keeps its release from when it started. With the song stopped, notes played live use the patch's own value, not the lane's.
+- **Reverb:** a reverb's decay, size and damping shape its impulse response, so they can't be automated or MIDI-learned: changing one renders a new response.
 - **Macros:** a value a macro sets can't also be automated (automate the macro). Adding or removing a target, or changing its curve, rebuilds the song; moving a range's ends doesn't. A macro set from a value that's tempo-synced takes seconds or Hz and overrides the sync, as automation does.
 - **Export:** there's no MIDI export. The game export and WAV export use Chrome's save picker; elsewhere they download. A WAV render takes a while for a long song, with no progress bar: about a sixth of the song’s length (Brandenburg 6, five and a half minutes, takes about a minute; see CPU below).
 - **Jumps:** `jump` lands no sooner than what's already scheduled (about 0.2 s ahead), so `'now'` isn't instant. Jumping restarts automation lanes and tempo-synced values from the new place, as a seek does; reverb and delay tails carry over.

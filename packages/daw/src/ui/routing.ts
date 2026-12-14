@@ -275,7 +275,8 @@ export function createRouting(store: Store, onError: (e: unknown) => void) {
   /** The add menu: with a node selected that feeds master, new effects go in its path */
   function addEntries(): MenuEntry[] {
     const song = store.song;
-    const after = store.view.node && store.view.node !== 'master' ? store.view.node : null;
+    const node = store.view.node;
+    const after = node && (song.nodes[node] || song.tracks.some(t => t.id === node)) ? node : null;
     const inserting = after && song.edges.some(([a, b]) => a === after && b === 'master');
     const entries: MenuEntry[] = [{ heading: inserting ? `Insert after ${nameOf(song, after)}` : after ? `Fed by ${nameOf(song, after)}` : 'Add, feeding master' }];
     for (const type of MENU_ORDER) entries.push({ label: FX_LABELS[type], run: () => add(type, after) });

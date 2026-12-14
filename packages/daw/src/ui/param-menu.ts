@@ -98,6 +98,7 @@ export function paramMenuEntries(store: Store, learn: MidiLearn, live: LiveInput
   }
   if (cc) entries.push({ label: `Forget ${ccName(cc)}`, run: () => learn.forget(path) });
   if (lane?.length) entries.push({ note: 'Automated: the lane sets this value while the song plays' });
+  if (info.note) entries.push({ note: 'Each note takes this value as it starts' });
 
   // Macros: any value but a macro's own, and not while a lane sets it
   if (macroIdOf(path) === null) {

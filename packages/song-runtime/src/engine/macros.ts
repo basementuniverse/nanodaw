@@ -12,7 +12,8 @@ import type { ParamEntry, ParamRegistry } from './params';
 //         log2(min)/R ────────────────┘
 //
 // So automating a macro moves its targets smoothly, at audio rate, and
-// notes that are already sounding follow. The ranges are gains and
+// notes that are already sounding follow. Note values (envelope times and
+// the like) aren't wired: each note reads where the macro is as it starts. The ranges are gains and
 // offsets, so editing them doesn't rebuild anything; adding or removing a
 // target, or changing its curve, does (it's part of the song's shape).
 
@@ -47,6 +48,12 @@ function settings(target: MacroTarget): { scale: number; base: number } {
   return { scale: max - min, base: min };
 }
 
+/** The value a target takes with its macro at `x` (0 to 1) */
+export function macroValue(target: MacroTarget, x: number): number {
+  const [, min, max, curve] = target;
+  return curve === 'exp' ? min * Math.pow(max / min, x) : min + (max - min) * x;
+}
+
 /** Set a param smoothly from now, as `SongPlayer.update` does */
 function glide(param: AudioParam, value: number, time: number) {
   param.cancelScheduledValues(time);
@@ -64,7 +71,7 @@ export class Macros {
   public constructor(
     private readonly ctx: BaseAudioContext,
     macros: Macro[],
-    params: ParamRegistry,
+    private readonly params: ParamRegistry,
     start: number,
   ) {
     for (const macro of macros) {
@@ -76,6 +83,11 @@ export class Macros {
         if (!entry || entry.driven || path.startsWith('macro.')) continue;
         entry.driven = macro.id;
         delete entry.synced;
+        if (entry.note) {
+          // Read as each note starts (see `ParamRegistry.noteValue`): nothing to wire
+          entry.target = target;
+          continue;
+        }
         const { scale, base } = settings(target);
         const wire: Wire = { curve, entry, scale: gain(ctx, scale) };
         control.connect(wire.scale);
@@ -104,6 +116,8 @@ export class Macros {
   public update(macros: Macro[], time = this.ctx.currentTime) {
     for (const macro of macros) {
       for (const target of macro.to) {
+        const entry = this.params.get(target[0]);
+        if (entry?.note && entry.driven === macro.id) entry.target = target;
         const wire = this.wires.get(target[0]);
         if (!wire || wire.entry.driven !== macro.id) continue;
         const { scale, base } = settings(target);

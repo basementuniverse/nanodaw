@@ -45,7 +45,7 @@ import { el } from './dom';
 import { algorithmDiagram } from './fm-diagram';
 import { dropdown, type MenuEntry } from './menu';
 import { cents, hertz, level, octaves, percent, seconds, signed, tidy } from '../view/format';
-import { CARRIER_LEVEL, isCarrier, lfoAmountRange, MOD_INDEX, patchParamName, RATIO } from '../view/params';
+import { CARRIER_LEVEL, ENV_TIME, isCarrier, lfoAmountRange, MOD_INDEX, patchParamName, RATIO, SUSTAIN as SUSTAIN_RANGE } from '../view/params';
 import { bindParam } from './param-menu';
 import { createStackRack, rackShape, type StackRack, type StackRackOptions } from './stack-editor';
 import { createTableEditor } from './wavetable-editor';
@@ -118,8 +118,8 @@ interface KnobDef {
   snap?: (v: number) => number;
 }
 
-const TIME: KnobDef = { scale: curveScale(0, 10, 3), default: 0.01, format: seconds, required: true };
-const SUSTAIN: KnobDef = { scale: linear(0, 1), default: 0.7, format: percent, required: true };
+const TIME: KnobDef = { ...ENV_TIME, required: true };
+const SUSTAIN: KnobDef = { ...SUSTAIN_RANGE, required: true };
 const FINE: KnobDef = { scale: bipolarScale(100, 2), default: 0, format: cents, bipolar: true };
 
 /** FM ratios settle on whole and half numbers (quarters below 1) when the knob passes close by */

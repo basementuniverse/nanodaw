@@ -1,7 +1,7 @@
 import { holdAt } from '../util/math';
 import type { Song, Tick } from '../format/types';
 import type { BuiltSong } from '../graph/build';
-import { LaneScheduler } from '../time/automation';
+import { LaneScheduler, valueAt } from '../time/automation';
 import { hash } from '../util/random';
 import type { ParamEntry } from './params';
 
@@ -56,7 +56,14 @@ export class Scheduler {
     }
     this.refreshSynced();
     for (const t of built.tracks) if (t.track.mute) this.skip.add(t.track.id);
+    built.params.laneAt = this.laneAt;
   }
+
+  /** A lane's value at a context time while playing, for note values (which have no AudioParam to schedule) */
+  private laneAt = (path: string, time: number): number | undefined => {
+    const lane = this.pass && !this.finished ? this.lanes.get(path) : undefined;
+    return lane ? valueAt(lane.points, this.tickAt(time)) : undefined;
+  };
 
   /** Context time of a tick in the current pass */
   public timeOf = (tick: Tick): number => {
@@ -170,7 +177,11 @@ export class Scheduler {
     this.history = [...this.history.slice(-3), this.pass];
     this.scheduledTo = tick;
     this.indexes = this.built.tracks.map(t => lowerBound(t.notes, tick));
-    for (const lane of this.lanes.values()) lane.begin(tick, time, this.timeOf);
+    for (const [path, lane] of this.lanes) {
+      lane.begin(tick, time, this.timeOf);
+      // A macro a game set (`setMacro`) follows its lane again
+      delete this.built.params.get(path)?.live;
+    }
     for (const s of this.synced) {
       const value = this.resolve(s.entry, tick);
       for (const p of s.entry.params) {
@@ -260,6 +271,7 @@ export class Scheduler {
   public stop(time: number) {
     for (const t of this.built.tracks) t.instrument.allOff(time);
     for (const lane of this.lanes.values()) lane.hold(time);
+    if (this.built.params.laneAt === this.laneAt) this.built.params.laneAt = null;
     this.pass = null;
     this.history = [];
     this.jump = null;

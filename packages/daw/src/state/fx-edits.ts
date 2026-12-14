@@ -56,6 +56,7 @@ export function setEdgeGain(song: Song, from: string, to: string, gain: number):
 export function edgeProblem(song: Song, from: string, to: string): string | null {
   if (from === to) return 'An effect can’t feed itself';
   if (from === 'master') return 'Master is the end of the chain';
+  if (!song.nodes[from] && !song.tracks.some(t => t.id === from)) return `There’s no ${from}`;
   if (song.tracks.some(t => t.id === to)) return 'Tracks have no input';
   if (to !== 'master' && !song.nodes[to]) return `There’s no ${to}`;
   if (edgeIndex(song, from, to) >= 0) return 'They’re already connected';

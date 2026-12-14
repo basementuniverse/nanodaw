@@ -110,6 +110,7 @@ export class SongPlayer {
       if (entry.synced?.value !== wasSynced) resync = true;
       if (entry.value === value && !released.has(path)) return;
       entry.value = value;
+      delete entry.live;
       for (const p of entry.params) {
         p.cancelScheduledValues(now);
         p.setTargetAtTime(value, now, 0.015);
@@ -298,6 +299,7 @@ export class SongPlayer {
     if (!entry) return false;
     const now = this.ctx.currentTime;
     const v = Math.min(1, Math.max(0, value));
+    entry.live = v;
     for (const p of entry.params) {
       p.cancelScheduledValues(now);
       p.setTargetAtTime(v, now, Math.max(0.001, (options.fade ?? 0.05) / 3));
