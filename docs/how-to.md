@@ -2,7 +2,7 @@
 
 Step-by-step instructions for the everyday jobs: running the DAW, testing,
 putting songs into a game, and publishing the runtime. Every command runs
-from the repository root (`minidaw/`) unless a step says otherwise.
+from the repository root (`nanodaw/`) unless a step says otherwise.
 
 - [Setting up](#setting-up)
 - [Running the DAW](#running-the-daw)
@@ -176,7 +176,7 @@ Using the Portal game as the example.
    panel shows what's playing.
 6. Commit the new or changed `.song.json` files in the game's
    repository. Also keep the DAW's own song file (the one you edit), for
-   example in minidaw's `songs/` folder: the exported file doesn't
+   example in nanodaw's `songs/` folder: the exported file doesn't
    contain the DAW's view state.
 
 The game's service worker fetches from the network first, so players get
@@ -189,11 +189,11 @@ the new songs on their next visit without any cache changes.
      folder; this only works on this machine):
 
      ```bash
-     npm install ../minidaw/packages/song-runtime
+     npm install ../nanodaw/packages/song-runtime
      ```
 
-     Adjust the path to where minidaw is relative to the game. Build the
-     runtime first (`npm run build` in minidaw).
+     Adjust the path to where nanodaw is relative to the game. Build the
+     runtime first (`npm run build` in nanodaw).
    - **Once it's published:**
 
      ```bash
@@ -365,31 +365,31 @@ Netlify, Cloudflare Pages, or your own server. It needs **HTTPS** for
 MIDI keyboards and Chrome's save picker (localhost is exempt).
 
 1. Build it. If it will live in a sub-folder (for example
-   `https://example.com/minidaw/`), pass that folder as the base:
+   `https://example.com/nanodaw/`), pass that folder as the base:
 
    ```bash
-   npm run build -w @basementuniverse/mini-daw -- --base=/minidaw/
+   npm run build -w @basementuniverse/nanodaw -- --base=/nanodaw/
    ```
 
    At the root of a domain, leave out `-- --base=...`.
 2. Try the build locally:
 
    ```bash
-   npm run preview -w @basementuniverse/mini-daw
+   npm run preview -w @basementuniverse/nanodaw
    ```
 
-3. Upload everything in `packages/daw/dist/`.
+3. Upload everything in `packages/nanodaw/dist/`.
 
 The build includes the demo songs from `songs/`, about 550 kB of JSON
 (80 kB gzipped). Songs people make are kept in their own browser.
 
 ## Putting the repository on GitHub
 
-The minidaw repository has no remote yet. To create one (with the GitHub
+The nanodaw repository has no remote yet. To create one (with the GitHub
 CLI, signed in as the account that should own it):
 
 ```bash
-gh repo create basementuniverse/minidaw --private --source . --push
+gh repo create basementuniverse/nanodaw --private --source . --push
 ```
 
 Use `--public` instead of `--private` to make it public. Afterwards,

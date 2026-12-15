@@ -169,7 +169,7 @@ export function createTransport(store: Store, engine: Engine, recorder: Recorder
   const element = el(
     'header',
     { class: 'transport' },
-    el('div', { class: 'brand', text: 'minidaw' }),
+    el('div', { class: 'brand', text: 'nanodaw' }),
     el('div', { class: 'menu-wrap' }, menuButton, menu),
     title,
     el('div', { class: 'group' }, undo, redo),

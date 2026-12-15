@@ -1,6 +1,6 @@
 # Ideas for later
 
-minidaw does what it set out to do: compose minimal, classical-leaning
+nanodaw does what it set out to do: compose minimal, classical-leaning
 synth music in the browser and play it in a game through a small runtime.
 This is a list of things it could do next. Nothing here is planned or
 promised; it's a menu to pick from when a game needs something.

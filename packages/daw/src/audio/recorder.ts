@@ -16,7 +16,7 @@ import type { MidiLearn } from './midi-learn';
 // latency is allowed for (Engine.heardAt). The timing offset corrects
 // what's left, such as the time a USB keyboard takes to send.
 
-const PREFS_KEY = 'minidaw.record';
+const PREFS_KEY = 'nanodaw.record';
 
 export interface RecordPrefs {
   /** Bars of count-in when recording starts from a stop (0 for none) */

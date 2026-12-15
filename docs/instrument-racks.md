@@ -22,7 +22,7 @@ An investigation, December 2026, and the plan that came out of it.
 > Step 4 of the plan (macros inside stacks, zone outputs into the graph,
 > crossfades, starter stacks) isn't done.
 
-The question: how could minidaw do what Reason's Combinator does? That is:
+The question: how could nanodaw do what Reason's Combinator does? That is:
 
 - **Layers:** one key plays several instruments at once.
 - **Splits:** different instruments on different key ranges, or velocity
@@ -53,13 +53,13 @@ and the Combinator itself work: fixed devices in a container, rather
 than a modular synth. The rest of this document explains why, then
 sketches the design.
 
-> **Naming.** minidaw already uses *layer* for a stem the game fades
+> **Naming.** nanodaw already uses *layer* for a stem the game fades
 > (`track.layer`, `player.setLayer`). So this document calls the
 > Combinator's layers **zones**, and the container a **stack**. A zone
 > that covers every key and velocity is a layer in the Combinator's
 > sense.
 
-## How minidaw works today
+## How nanodaw works today
 
 These are the parts the new features touch.
 

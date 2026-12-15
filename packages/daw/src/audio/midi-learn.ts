@@ -9,7 +9,7 @@ import { paramInfo } from '../view/params';
 // so they're kept in this browser (by param path, which is the same for
 // a song's tracks and effects however often it's opened).
 
-const STORAGE_KEY = 'minidaw.midi-map';
+const STORAGE_KEY = 'nanodaw.midi-map';
 
 /** "0:21" is channel 1, CC 21 */
 type CcKey = string;

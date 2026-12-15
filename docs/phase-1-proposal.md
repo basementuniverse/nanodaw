@@ -7,7 +7,7 @@ Status: **agreed, with chorus pulled into phase 1, and built** (2026-12-12). See
 This is a monorepo with npm workspaces. It holds two publishable packages and one private package for tools.
 
 ```
-minidaw/
+nanodaw/
   package.json                 workspaces, shared scripts (test, build, render, convert)
   tsconfig.base.json           strict TS, ES2022, DOM lib
   vitest.config.ts             two projects: "node" (pure logic) and "browser" (real Chrome)

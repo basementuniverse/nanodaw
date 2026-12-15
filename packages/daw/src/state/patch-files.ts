@@ -6,8 +6,8 @@ import { addPatch, freePatchName, newSong, updateTrack } from './edits';
 // patches by name, so a stack's file carries those patches too, and loading
 // it adds them alongside.
 
-const FORMAT = 'minidaw-patch';
-const LIBRARY_KEY = 'minidaw.patches';
+const FORMAT = 'nanodaw-patch';
+const LIBRARY_KEY = 'nanodaw.patches';
 
 export interface PatchFile {
   format: typeof FORMAT;

@@ -1,4 +1,4 @@
-# minidaw
+# nanodaw
 
 A small browser DAW for making synth music for browser games, and the song runtime that plays its songs. The runtime is shared: the DAW and the games use the same player, so what you hear while editing is what the game plays.
 
@@ -98,7 +98,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
     - the round light on a panel turns that part on or off.
     - Every continuous knob can be automated, MIDI-learned and put on a macro: FM ratios and indexes and the wavetable position included. Envelope times and amounts, velocity and key response, unison spread, glide, drift and a note LFO's delay and fade are note values: each note takes the value there is as it starts, and keeps it. Choices and counts (waves, slopes, voices, octave, semitone) aren't automatable.
   - **Patch management:** the header picks the track's patch and renames it. New gives the track a basic subtractive, FM or wavetable patch, a stack of this one (below), or a copy of a starter patch, and Duplicate a copy of this one. Remove unused deletes patches nothing plays. It warns when a patch is shared, since edits change every track (and stack) that uses it.
-  - **Stacks** layer and split: one track plays several patches at once, each over its own **zone** of keys and velocities (Reason's Combinator calls these layers and splits; minidaw calls them zones, because a *layer* is a stem the game fades). New → Stack turns the track's patch into a stack with one zone playing it, so it sounds the same as before. The rack on top of the Patch tab has a row per zone:
+  - **Stacks** layer and split: one track plays several patches at once, each over its own **zone** of keys and velocities (Reason's Combinator calls these layers and splits; nanodaw calls them zones, because a *layer* is a stem the game fades). New → Stack turns the track's patch into a stack with one zone playing it, so it sounds the same as before. The rack on top of the Patch tab has a row per zone:
     - the patch it plays (any patch in the song, but not another stack), and + Zone adds one: a patch from this song, a new one or a starter patch;
     - its key range across the keyboard: drag either end, or the middle to move it. Zones that overlap layer; zones side by side split the keyboard;
     - level and pan (automatable), transpose, and a velocity range (softest to hardest note it plays), so a hard note can play a different sound;
@@ -186,7 +186,7 @@ Reactive music:
 - `player.markers` lists the markers and `player.markerTick(name)` finds one; `nextBoundary(tick, 'bar' | 'beat', ppq, meter)` is the next bar line or beat.
 - `player.setMacro(id, value, { fade })` turns a macro (0 to 1) over `fade` seconds (0.05 by default), moving every value it sets. `player.macros` lists the song's macros. So the song decides what "tension" means and the game only says how much.
 
-Installing it: the package has an ESM build and a CommonJS one, each with its own typings, so it works with bundlers, with TypeScript's `"moduleResolution": "node16"` or `"nodenext"`, and in a game that compiles to CommonJS (the Portal game does). Until it's on npm, a game installs it from this folder: `npm install ../minidaw/packages/song-runtime` (rebuild it with `npm run build` after changing it). In Firefox, which has no `AudioParam.cancelAndHoldAtTime`, a ramp interrupted mid-way jumps to its end.
+Installing it: the package has an ESM build and a CommonJS one, each with its own typings, so it works with bundlers, with TypeScript's `"moduleResolution": "node16"` or `"nodenext"`, and in a game that compiles to CommonJS (the Portal game does). Until it's on npm, a game installs it from this folder: `npm install ../nanodaw/packages/song-runtime` (rebuild it with `npm run build` after changing it). In Firefox, which has no `AudioParam.cancelAndHoldAtTime`, a ramp interrupted mid-way jumps to its end.
 
 Other entry points:
 - `renderSong(song, options)` renders to an `AudioBuffer` in an `OfflineAudioContext`.

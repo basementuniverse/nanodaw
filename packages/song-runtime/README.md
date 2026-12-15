@@ -14,7 +14,7 @@ rendered offline.
 - **Deterministic:** everything random (drift, noise, reverb impulses) is
   seeded, so a song sounds the same every time.
 
-Songs are made in **minidaw**, a small browser DAW that uses this same
+Songs are made in **nanodaw**, a small browser DAW that uses this same
 runtime, so what you hear while editing is what the game plays. Its
 **Song → Export for the game** saves a compact song file for this
 package.

@@ -13,8 +13,8 @@ describe('patch files', () => {
 
   it('rejects files that are not patches, or have problems', () => {
     expect(() => readPatchFile({ title: 'a song' })).toThrow('isn’t a patch file');
-    expect(() => readPatchFile({ format: 'minidaw-patch', version: 1, name: 'x', patch: { type: 'subtractive' } })).toThrow('problems');
-    expect(() => readPatchFile({ format: 'minidaw-patch', version: 2, name: 'x', patch: {} })).toThrow('version 2');
+    expect(() => readPatchFile({ format: 'nanodaw-patch', version: 1, name: 'x', patch: { type: 'subtractive' } })).toThrow('problems');
+    expect(() => readPatchFile({ format: 'nanodaw-patch', version: 2, name: 'x', patch: {} })).toThrow('version 2');
   });
 
   it('uses a patch the song already has rather than copying it', () => {

@@ -22,7 +22,7 @@ interface PermissionHandle {
 
 const fs = window as unknown as FsWindow;
 const TYPES = [{ description: 'Song', accept: { 'application/json': ['.json'] } }];
-const SESSION_KEY = 'minidaw.session';
+const SESSION_KEY = 'nanodaw.session';
 
 /** Songs in the repo's songs/ folder, for the Demo menu (empty in a build without them) */
 export const DEMO_SONGS: Record<string, string> = Object.fromEntries(
@@ -181,7 +181,7 @@ export async function restoreSession(store: Store): Promise<boolean> {
 
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('minidaw', 1);
+    const request = indexedDB.open('nanodaw', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('handles');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
