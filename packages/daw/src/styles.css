@@ -1202,8 +1202,21 @@ button {
 }
 
 .status-midi {
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--text3);
+  font: inherit;
   font-family: var(--mono);
+  cursor: pointer;
+}
+
+.status-midi:empty {
+  display: none;
+}
+
+.status-midi:hover {
+  color: var(--text2);
 }
 
 .status-midi.learning {
@@ -1270,6 +1283,11 @@ button {
 .dialog h2 {
   margin: 0 0 10px;
   font-size: 14px;
+}
+
+/* Messages keep their line breaks (a list of problems) */
+.dialog > p {
+  white-space: pre-line;
 }
 
 .dialog form {
@@ -2446,4 +2464,189 @@ button {
 
 .shortcuts-button {
   flex: none;
+}
+
+/* ---- my patches and MIDI mappings ------------------------------------------------------------ */
+
+.dialog-note {
+  margin: 0 0 12px;
+  color: var(--text2);
+  font-size: 11px;
+}
+
+.dialog .remove {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  color: var(--text2);
+}
+
+.dialog .remove:hover {
+  color: var(--red);
+}
+
+.dialog .tool.text {
+  height: 22px;
+}
+
+.dialog.patch-library,
+.dialog.midi-mappings {
+  width: min(620px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+}
+
+.library-list,
+.mapping-list {
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.library-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-name {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-type {
+  color: var(--text3);
+  font-size: 11px;
+}
+
+.library-empty {
+  margin: 8px 0;
+  color: var(--text3);
+}
+
+.dialog form button.left {
+  float: left;
+}
+
+.mapping-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 90px auto 22px;
+  gap: 10px;
+  align-items: center;
+  min-height: 32px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 3px;
+  transition: background 0.3s;
+}
+
+.mapping-row.active {
+  background: #1f3532;
+  transition: none;
+}
+
+.mapping-head {
+  min-height: 0;
+  color: var(--text3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mapping-head span:last-child {
+  grid-column: 3 / -1;
+}
+
+.mapping-cc {
+  color: var(--teal);
+  font-family: var(--mono);
+}
+
+.mapping-target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-value {
+  color: var(--text2);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: right;
+}
+
+.mapping-row.missing .mapping-target,
+.mapping-row.missing .mapping-value {
+  color: var(--text3);
+  font-style: italic;
+}
+
+.mapping-row.learning .mapping-cc {
+  color: var(--accent);
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+.midi-learning {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border: 1px solid rgba(232, 163, 61, 0.5);
+  border-radius: 4px;
+  color: var(--accent);
+}
+
+.midi-learning[hidden] {
+  display: none;
+}
+
+.mapping-footer {
+  margin-top: 10px;
+}
+
+.mapping-add {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  background: var(--panel3);
+  color: var(--text);
+}
+
+.midi-device .tool.text {
+  margin-left: 6px;
+}
+
+.mappings-button {
+  position: relative;
+  margin-left: 2px;
+}
+
+.mappings-button.learning {
+  color: var(--accent);
+}
+
+.mapping-count {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: #2c5a53;
+  color: #c4f1ea;
+  font: 600 8px/11px var(--mono);
+}
+
+.mapping-count:empty {
+  display: none;
 }

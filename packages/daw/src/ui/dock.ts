@@ -1,5 +1,6 @@
 import type { Engine } from '../audio/engine';
 import type { LiveInput } from '../audio/live-input';
+import type { MidiLearn } from '../audio/midi-learn';
 import type { Store, View } from '../state/store';
 import { trackColour } from '../view/time-view';
 import { drag, el } from './dom';
@@ -12,9 +13,10 @@ import { createAutomation } from './automation';
 import { createMacroStrip } from './macro-strip';
 import { arpOf, createArpStrip, toggleArp } from './arp-strip';
 import { createRouting } from './routing';
+import { showMidiMappings } from './midi-mappings';
 
 /** The bottom panel: piano roll, patch and routing, as tabs, with a draggable top edge */
-export function createDock(store: Store, engine: Engine, live: LiveInput) {
+export function createDock(store: Store, engine: Engine, live: LiveInput, learn: MidiLearn) {
   const piano = createPianoRoll(store, engine, e => showError('Couldn’t do that', e));
   const patch = createPatchEditor(store);
   const routing = createRouting(store, e => showError('Couldn’t do that', e));
@@ -38,6 +40,13 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     on: { click: () => live.setKeyboard(!live.keyboard) },
   });
   const midi = el('button', { class: 'tool text live', on: { click: () => void live.connectMidi(true) } });
+  const mappingCount = el('span', { class: 'mapping-count' });
+  const mappings = el(
+    'button',
+    { class: 'tool small mappings-button', on: { click: () => showMidiMappings(store, learn, live) } },
+    icon('mappings'),
+    mappingCount,
+  );
   const arp = el('button', {
     class: 'tool text live',
     text: 'Arp',
@@ -62,8 +71,14 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
             : 'Connect to MIDI keyboards (Chrome will ask)';
     midi.classList.toggle('on', live.midi === 'on' && live.devices.length > 0);
     midi.classList.toggle('error', live.midi === 'denied' || live.midi === 'unsupported');
+    const count = learn.mappings.length;
+    mappingCount.textContent = count ? String(count) : '';
+    mappings.title = count ? `MIDI mappings: ${count} control${count === 1 ? '' : 's'} mapped` : 'MIDI mappings: none yet';
+    mappings.setAttribute('aria-label', mappings.title);
+    mappings.classList.toggle('learning', !!learn.learning);
   }
   live.onChange(renderLive);
+  learn.onChange(renderLive);
   renderLive();
 
   const handle = el('div', { class: 'dock-handle', title: 'Drag to resize' });
@@ -81,7 +96,7 @@ export function createDock(store: Store, engine: Engine, live: LiveInput) {
     'section',
     { class: 'dock' },
     handle,
-    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), piano.tools, ghosts, arp, keyboard, midi),
+    el('div', { class: 'dock-head' }, ...tabs, trackLabel, el('div', { class: 'spacer' }), piano.tools, ghosts, arp, keyboard, midi, mappings),
     macros.element,
     arpStrip.element,
     pianoPane,

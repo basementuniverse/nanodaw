@@ -16,6 +16,7 @@ const PATHS: Record<string, string> = {
   record: '<circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none"/>',
   click: '<path d="M5.5 2.5h5l2.5 11h-10zM3.5 10.5h9M8 10.5 11.5 4"/>',
   caret: '<path d="M5 6.5 8 9.5l3-3"/>',
+  mappings: '<path d="M4 2.5v11M8 2.5v11M12 2.5v11"/><rect x="2.5" y="9" width="3" height="2.5" rx=".5" fill="currentColor"/><rect x="6.5" y="4" width="3" height="2.5" rx=".5" fill="currentColor"/><rect x="10.5" y="7" width="3" height="2.5" rx=".5" fill="currentColor"/>',
   arrange: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="4" cy="12" r="2"/><path d="M6 4.5 10 7.5M6 11.5 10 8.5"/>',
 };
 

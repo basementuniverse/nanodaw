@@ -104,6 +104,24 @@ export function downloadSong(store: Store) {
   download(stringifySong(store.song), store.file?.name ?? fileNameFor(store.song));
 }
 
+/** Save text to a file the user picks (or download it where the browser can't ask); false if cancelled */
+export async function saveTextFile(text: string, suggestedName: string, types = TYPES): Promise<boolean> {
+  if (!fs.showSaveFilePicker) {
+    download(text, suggestedName);
+    return true;
+  }
+  let handle: FileSystemFileHandle;
+  try {
+    handle = await fs.showSaveFilePicker({ suggestedName, types });
+  } catch {
+    return false; // Cancelled
+  }
+  const writable = await handle.createWritable();
+  await writable.write(text);
+  await writable.close();
+  return true;
+}
+
 function download(text: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const a = document.createElement('a');

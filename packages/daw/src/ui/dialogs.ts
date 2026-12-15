@@ -33,3 +33,16 @@ export function toast(message: string) {
   setTimeout(() => t.classList.add('gone'), 2200);
   setTimeout(() => t.remove(), 2800);
 }
+
+/** Open a dialog as a modal: keys stay inside it, a click outside closes it */
+export function modal(dialog: HTMLDialogElement) {
+  dialog.addEventListener('keydown', e => e.stopPropagation());
+  dialog.addEventListener('click', e => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+  });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}

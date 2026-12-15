@@ -13,6 +13,8 @@ import { duplicateRange, duplicateSelectedTrack } from './ui/edit-menu';
 import { importMidi } from './ui/import-dialog';
 import { el, typing } from './ui/dom';
 import { installParamMenus } from './ui/param-menu';
+import { loadPatchFromFile } from './ui/patch-library';
+import { showMidiMappings } from './ui/midi-mappings';
 import { showShortcuts } from './ui/shortcuts';
 import { confirmDiscard, createTransport, toggleLoop } from './ui/transport';
 import { paramInfo } from './view/params';
@@ -27,14 +29,14 @@ const recorder = new Recorder(store, engine, live, learn);
 
 const transport = createTransport(store, engine, recorder);
 const arrange = createArrange(store, engine);
-const dock = createDock(store, engine, live);
+const dock = createDock(store, engine, live, learn);
 arrange.onPianoFocus(tick => dock.piano.focus(tick));
 
 // ---- status bar ------------------------------------------------------------------
 const fileLabel = el('span', { class: 'status-file' });
 const warnings = el('button', { class: 'status-warnings', on: { click: () => showWarnings() } });
 const audio = el('span', { class: 'status-audio' });
-const midiStatus = el('span', { class: 'status-midi' });
+const midiStatus = el('button', { class: 'status-midi', title: 'MIDI mappings', on: { click: () => showMidiMappings(store, learn, live) } });
 const recordStatus = el('span', { class: 'status-record' });
 const status = el('footer', { class: 'status' }, fileLabel, warnings, el('div', { class: 'spacer' }), recordStatus, midiStatus, audio);
 
@@ -219,13 +221,14 @@ document.addEventListener('mousedown', e => {
   if ((e.target as Element).closest('button')) e.preventDefault();
 });
 
-// Drop a song file anywhere to open it
+// Drop a song file anywhere to open it (a .patch.json goes to the selected track)
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => {
   e.preventDefault();
   const file = e.dataTransfer?.files[0];
   if (!file) return;
   if (/\.(mid|midi|kar|rmi)$/i.test(file.name)) void importMidi(store, file, () => confirmDiscard(store));
+  else if (/\.patch\.json$/i.test(file.name)) void run(() => loadPatchFromFile(store, file), 'Couldn’t load that patch');
   else if (confirmDiscard(store)) void run(() => openFile(store, file), 'Couldn’t open that song');
 });
 

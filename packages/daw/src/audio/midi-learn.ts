@@ -72,6 +72,14 @@ export class MidiLearn {
     this.changed();
   }
 
+  /** Forget every mapping */
+  public clear() {
+    this.map.clear();
+    this.learning = null;
+    this.save();
+    this.changed();
+  }
+
   public get mappings(): [CcKey, string][] {
     return [...this.map];
   }

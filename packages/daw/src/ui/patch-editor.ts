@@ -49,6 +49,8 @@ import { CARRIER_LEVEL, ENV_TIME, isCarrier, lfoAmountRange, MOD_INDEX, patchPar
 import { bindParam } from './param-menu';
 import { createStackRack, rackShape, type StackRack, type StackRackOptions } from './stack-editor';
 import { createTableEditor } from './wavetable-editor';
+import { libraryPatches, patchFile } from '../state/patch-files';
+import { givePatch, pickPatchFile, savePatchToFile, savePatchToLibrary, showPatchLibrary } from './patch-library';
 
 // The selected track's patch, as panels of knobs, like the front of a
 // hardware synth. Every change is an undoable edit that the player applies
@@ -627,6 +629,16 @@ export function createPatchEditor(store: Store) {
       }
     });
 
+    // My patches, for the New menu: the library's, or a note if it's empty
+    const myPatches = (): MenuEntry[] => {
+      const files = libraryPatches();
+      if (!files.length) return [{ note: 'Save ▾ → To My patches keeps one here' }];
+      return files.map(file => ({
+        label: `${file.name}${file.patch.type === 'subtractive' ? '' : ` · ${TYPE_NAMES[file.patch.type]}`}`,
+        run: () => givePatch(store, file),
+      }));
+    };
+
     // New: a basic patch of any type, one of the starter patches, or a stack of this one
     const give = (label: string, base: string, patch: Patch) => store.edit(label, s => addPatch(s, freePatchName(s, base), structuredClone(patch), track.id));
     const newButton = el('button', { class: 'tool text', text: 'New ▾', title: 'A new patch for this track' }) as HTMLButtonElement;
@@ -661,8 +673,43 @@ export function createPatchEditor(store: Store) {
           label: `${starter}${patch.type === 'subtractive' ? '' : ` · ${TYPE_NAMES[patch.type]}`}`,
           run: () => give('Starter patch', starter, patch),
         })),
+        { heading: 'My patches' },
+        ...myPatches(),
+        {
+          label: 'From a file…',
+          title: 'Load a .patch.json file into this track',
+          run: async () => {
+            const file = await pickPatchFile();
+            if (file) givePatch(store, file);
+          },
+        },
       ],
       e => showError('Can’t add the patch', e),
+    );
+
+    // Save: to My patches (in this browser, for any song), or to a file
+    const saveButton = el('button', { class: 'tool text', text: 'Save ▾', title: 'Keep this patch, to use in other songs' }) as HTMLButtonElement;
+    const saveMenu = dropdown(
+      saveButton,
+      (): MenuEntry[] => [
+        { heading: `Save “${track.patch}”` },
+        {
+          label: 'To My patches',
+          title: own?.type === 'stack' ? 'Kept in this browser, with the patches its zones play' : 'Kept in this browser, for any song',
+          run: () => savePatchToLibrary(store, track.patch),
+        },
+        {
+          label: 'To a file…',
+          title: 'A .patch.json file, to keep or share',
+          run: () => {
+            const file = patchFile(store.song, track.patch);
+            return file && savePatchToFile(file);
+          },
+        },
+        { heading: 'My patches' },
+        { label: 'Manage My patches…', run: () => showPatchLibrary(store) },
+      ],
+      e => showError('Couldn’t save the patch', e),
     );
 
     const users = patchUsers(song, track.patch);
@@ -675,6 +722,7 @@ export function createPatchEditor(store: Store) {
       select,
       name,
       newMenu,
+      saveMenu,
       el('button', {
         class: 'tool text',
         text: 'Duplicate',
