@@ -1,5 +1,6 @@
 {
   "name": "nanodaw",
+  "description": "A minimal digital audio workstation and song player for game music",
   "private": true,
   "type": "module",
   "workspaces": [
