@@ -1,6 +1,7 @@
 import type { OscName, SubtractivePatch } from '../format/types';
 import { gain, noiseBuffer } from './sources';
-import { kRate, unisonCopies, type Source } from './voice';
+import { unisonCopies } from './unison';
+import { kRate, type Source } from './voice';
 
 // The subtractive oscillators: up to three, each a saw, square, pulse,
 // triangle, sine or noise, with unison. The instrument puts them through
@@ -41,8 +42,10 @@ export const subtractive: Source<SubtractivePatch> = {
       }
 
       const ratio = Math.pow(2, (osc.octave ?? 0) + (osc.semi ?? 0) / 12);
-      const copies = unisonCopies(osc.unison);
-      const sum = copies.length > 1 ? gain(ctx, 1 / Math.sqrt(copies.length)) : level;
+      const copies = unisonCopies(osc.unison, rand);
+      // Copies at one level share a gain; with a blend, each has its own
+      const equal = copies.every(c => c.gain === copies[0].gain);
+      const sum = copies.length > 1 && equal ? gain(ctx, copies[0].gain) : level;
       if (sum !== level) sum.connect(level);
 
       // Pulse width: a control in 0–1, scaled by the period into a delay time
@@ -66,7 +69,7 @@ export const subtractive: Source<SubtractivePatch> = {
         let out: AudioNode = o;
         if (width) {
           // A band-limited pulse: a saw minus the same saw delayed by width × period
-          const pulse = gain(ctx, 0.5);
+          const pulse = gain(ctx, 0.5 * (equal ? 1 : copy.gain));
           const delay = ctx.createDelay(0.1);
           kRate(delay.delayTime);
           delay.delayTime.value = 0;
@@ -74,6 +77,10 @@ export const subtractive: Source<SubtractivePatch> = {
           o.connect(pulse);
           o.connect(delay).connect(gain(ctx, -1)).connect(pulse);
           out = pulse;
+        } else if (!equal) {
+          const g = gain(ctx, copy.gain);
+          out.connect(g);
+          out = g;
         }
         // Every copy is panned, the middle one too, so a spread doesn't change the balance
         if (copies.length > 1 && osc.unison!.spread > 0) {

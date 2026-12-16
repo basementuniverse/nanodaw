@@ -1,6 +1,7 @@
 import type { WavetablePatch } from '../format/types';
 import { gain } from './sources';
-import { kRate, unisonCopies, type Source } from './voice';
+import { unisonCopies } from './unison';
+import { kRate, type Source } from './voice';
 
 // A wavetable oscillator: up to eight frames, each a PeriodicWave made from
 // harmonic levels, morphed by a position. Each voice plays every frame in
@@ -125,12 +126,12 @@ export const wavetable: Source<WavetablePatch> = {
     }
 
     const ratio = Math.pow(2, (osc.octave ?? 0) + (osc.semi ?? 0) / 12);
-    const copies = unisonCopies(osc.unison);
+    const copies = unisonCopies(osc.unison, rand);
     const pan = copies.length > 1 && osc.unison!.spread > 0;
     for (const copy of copies) {
       let sum: AudioNode = level;
       if (copies.length > 1) {
-        const g = gain(ctx, 1 / Math.sqrt(copies.length));
+        const g = gain(ctx, copy.gain);
         if (pan) {
           const panner = ctx.createStereoPanner();
           panner.pan.value = copy.pan;

@@ -17,5 +17,7 @@ export { zonePlays } from './synth/stack';
 export { renderSong, type RenderOptions } from './engine/render';
 export { generateImpulse } from './fx/reverb';
 export { FX_TYPES, fxValues, fxShape } from './fx';
+export { eqFilters, type EqFilters } from './fx/eq';
 export { FM_ALGORITHMS, fmAlgorithm, type FmAlgorithm } from './synth/fm';
+export { unisonCopies, UNISON_MODES, type UnisonCopy } from './synth/unison';
 export { wavetableCycle, MAX_FRAMES, MAX_HARMONICS } from './synth/wavetable';

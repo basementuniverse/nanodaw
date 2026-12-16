@@ -1,5 +1,6 @@
 import { livePaths } from '../engine/paths';
 import { isNoteValue } from './note-value';
+import { UNISON_MODES } from '../synth/unison';
 import type { Song } from './types';
 
 export interface Problem {
@@ -235,6 +236,8 @@ export function validateSong(input: unknown): Validation {
     number(`${path}.voices`, u?.voices, 1, 16);
     number(`${path}.detune`, u?.detune, 0);
     number(`${path}.spread`, u?.spread, 0, 1);
+    if (u?.mode !== undefined && !UNISON_MODES.includes(u.mode)) error(`${path}.mode`, `Must be one of ${UNISON_MODES.join(', ')}`);
+    optionalNumber(`${path}.blend`, u?.blend, 0, 1);
   }
 
   function envelope(path: string, e: Record<string, any>, withAmount: boolean) {
@@ -329,6 +332,8 @@ export function validateSong(input: unknown): Validation {
       for (const band of ['low', 'mid', 'high']) optionalNumber(`${at}.${band}`, node[band], -30, 30);
       for (const band of ['lowFreq', 'midFreq', 'highFreq']) optionalNumber(`${at}.${band}`, node[band], 10, 22050);
       optionalNumber(`${at}.midQ`, node.midQ, 0.05, 30);
+      for (const cut of ['lowCut', 'highCut']) optionalNumber(`${at}.${cut}`, node[cut], 10, 22050);
+      if (node.slope !== undefined && node.slope !== 12 && node.slope !== 24) error(`${at}.slope`, 'Must be 12 or 24');
     } else if (node.type === 'drive') {
       number(`${at}.drive`, node.drive, 1, 50);
       optionalNumber(`${at}.tone`, node.tone, 100, 22050);

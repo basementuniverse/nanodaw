@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderSong } from '../src/engine/render';
 import { SongPlayer } from '../src/engine/SongPlayer';
-import type { Edge, Song, SubtractivePatch } from '../src/format/types';
+import type { Edge, EqFx, Song, SubtractivePatch } from '../src/format/types';
 import { TempoMap } from '../src/time/tempo-map';
 import { smallSong } from './helpers';
 
@@ -394,5 +394,97 @@ describe('SongPlayer (live)', () => {
     expect(player.playing).toBe(true);
     player.dispose();
     await ctx.close();
+  });
+});
+
+describe('unison modes and EQ cuts', () => {
+  /** The amplitude of one frequency in a channel, from 0.1 s to 0.9 s */
+  function level(buffer: AudioBuffer, hz: number, channel = 0): number {
+    const data = buffer.getChannelData(channel);
+    const a = Math.floor(0.1 * SR);
+    const n = Math.floor(0.9 * SR) - a;
+    const k = 2 * Math.cos((2 * Math.PI * hz) / SR);
+    let s1 = 0;
+    let s2 = 0;
+    for (let i = 0; i < n; i++) {
+      const s = data[a + i] + k * s1 - s2;
+      s2 = s1;
+      s1 = s;
+    }
+    return (2 * Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - k * s1 * s2))) / n;
+  }
+  const A4: Song['tracks'][0]['notes'] = [[0, 192, 69, 100]];
+
+  it('stacks octaves in octaves mode, and fifths in fifths mode', async () => {
+    const octaves = await renderSong(sineSong(A4, { osc1: { wave: 'sine', level: 1, unison: { voices: 3, detune: 0, spread: 0, mode: 'octaves' } } }), { sampleRate: SR, tail: 0 });
+    for (const hz of [220, 440, 880]) expect(level(octaves, hz)).toBeGreaterThan(0.1);
+    expect(level(octaves, 660)).toBeLessThan(0.01);
+    const fifths = await renderSong(sineSong(A4, { osc1: { wave: 'sine', level: 1, unison: { voices: 3, detune: 0, spread: 0, mode: 'fifths' } } }), { sampleRate: SR, tail: 0 });
+    for (const hz of [440, 659.26, 880]) expect(level(fifths, hz)).toBeGreaterThan(0.1);
+    expect(level(fifths, 220)).toBeLessThan(0.01);
+  });
+
+  it('plays only the centre copy at a blend of 0, as loud as one oscillator', async () => {
+    const plain = stats(await renderSong(sineSong(A4), { sampleRate: SR, tail: 0 }));
+    const blended = await renderSong(sineSong(A4, { osc1: { wave: 'sine', level: 1, unison: { voices: 5, detune: 50, spread: 1, blend: 0 } } }), { sampleRate: SR, tail: 0 });
+    expect(stats(blended).rms).toBeCloseTo(plain.rms, 3);
+    // No detuned copies: nothing at the outer copies' pitches (±25 cents)
+    expect(level(blended, 440 * Math.pow(2, 25 / 1200))).toBeLessThan(0.02);
+  });
+
+  it('runs random mode, and blend on a pulse and a wavetable, without NaN', async () => {
+    const song = sineSong([[0, 192, 57, 100], [0, 192, 64, 100]], {
+      osc1: { wave: 'saw', level: 0.5, unison: { voices: 7, detune: 40, spread: 1, mode: 'random', blend: 0.6 } },
+      osc2: { wave: 'pulse', level: 0.3, width: 0.3, unison: { voices: 4, detune: 20, spread: 0.5, mode: 'fifths', blend: 0.3 } },
+    });
+    song.patches.table = {
+      type: 'wavetable',
+      table: { frames: [[1], [1, 0.5, 0.3]], position: 0.5 },
+      osc1: { level: 0.5, unison: { voices: 5, detune: 20, spread: 0.8, mode: 'octaves', blend: 0.5 } },
+      amp: { attack: 0.01, decay: 0.1, sustain: 1, release: 0.05, level: 0.5 },
+    };
+    song.tracks.push({ id: 't', name: 'Table', patch: 'table', notes: [[0, 192, 60, 100]] });
+    song.edges.push(['t', 'master']);
+    const s = stats(await renderSong(song, { sampleRate: SR }));
+    expect(s.nan).toBe(0);
+    expect(s.rms).toBeGreaterThan(0.01);
+  });
+
+  it('a random spread is the same on every render', async () => {
+    const song = sineSong(A4, { osc1: { wave: 'saw', level: 1, unison: { voices: 5, detune: 40, spread: 1, mode: 'random' } } });
+    const a = (await renderSong(song, { sampleRate: SR, tail: 0 })).getChannelData(0);
+    const b = (await renderSong(song, { sampleRate: SR, tail: 0 })).getChannelData(0);
+    // Chrome's renders differ in the last bits of a float; a different spread would differ by far more
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff = Math.max(diff, Math.abs(a[i] - b[i]));
+    expect(diff).toBeLessThan(1e-5);
+  });
+
+  it('cuts the lows and the highs, and 24 dB cuts more than 12', async () => {
+    // Sines at 55 Hz, 880 Hz and 12.5 kHz (A1, A5 and G9)
+    const notes: Song['tracks'][0]['notes'] = [[0, 192, 33, 100], [0, 192, 81, 100], [0, 192, 127, 100]];
+    const through = async (eq: Partial<EqFx>) =>
+      renderSong(sineSong(notes, {}, { nodes: { e: { type: 'eq', ...eq } }, edges: [['s', 'e'], ['e', 'master']] }), { sampleRate: SR, tail: 0 });
+    const hzOf = (key: number) => 440 * Math.pow(2, (key - 69) / 12);
+    const [low, mid, high] = [33, 81, 127].map(hzOf);
+    const flat = await through({});
+    const cut12 = await through({ lowCut: 220, highCut: 3500 });
+    const cut24 = await through({ lowCut: 220, highCut: 3500, slope: 24 });
+    // The middle passes untouched; each cut takes about 24 dB (12 dB/oct, two octaves) or 48 dB off its end
+    expect(level(cut12, mid) / level(flat, mid)).toBeGreaterThan(0.9);
+    for (const hz of [low, high]) {
+      const db12 = 20 * Math.log10(level(cut12, hz) / level(flat, hz));
+      const db24 = 20 * Math.log10(level(cut24, hz) / level(flat, hz));
+      expect(db12).toBeLessThan(-18);
+      expect(db24).toBeLessThan(db12 - 15);
+    }
+  });
+
+  it('cuts are flat: no bump at the cutoff', async () => {
+    const notes: Song['tracks'][0]['notes'] = [[0, 192, 69, 100]];
+    const plain = await renderSong(sineSong(notes), { sampleRate: SR, tail: 0 });
+    const cut = await renderSong(sineSong(notes, {}, { nodes: { e: { type: 'eq', lowCut: 440 } }, edges: [['s', 'e'], ['e', 'master']] }), { sampleRate: SR, tail: 0 });
+    // A Butterworth high-pass is 3 dB down at its cutoff, never above
+    expect(20 * Math.log10(level(cut, 440) / level(plain, 440))).toBeCloseTo(-3, 0);
   });
 });

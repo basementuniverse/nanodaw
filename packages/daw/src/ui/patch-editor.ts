@@ -17,6 +17,7 @@ import {
   type StackPatch,
   type SubtractivePatch,
   type TableOsc,
+  type UnisonMode,
   type Wave,
   type WavetablePatch,
   type Zone,
@@ -45,7 +46,19 @@ import { el } from './dom';
 import { algorithmDiagram } from './fm-diagram';
 import { dropdown, type MenuEntry } from './menu';
 import { cents, hertz, level, octaves, percent, seconds, signed, tidy } from '../view/format';
-import { CARRIER_LEVEL, ENV_TIME, isCarrier, lfoAmountRange, MOD_INDEX, patchParamName, RATIO, SUSTAIN as SUSTAIN_RANGE } from '../view/params';
+import {
+  CARRIER_LEVEL,
+  ENV_TIME,
+  isCarrier,
+  lfoAmountRange,
+  MOD_INDEX,
+  patchParamName,
+  RATIO,
+  SUSTAIN as SUSTAIN_RANGE,
+  UNISON_BLEND,
+  UNISON_DETUNE,
+  UNISON_STEREO,
+} from '../view/params';
 import { bindParam } from './param-menu';
 import { createStackRack, rackShape, type StackRack, type StackRackOptions } from './stack-editor';
 import { createTableEditor } from './wavetable-editor';
@@ -119,6 +132,16 @@ interface KnobDef {
   /** Pull the value to a nearby useful one (FM ratios to whole and half numbers) */
   snap?: (v: number) => number;
 }
+
+/** Unison modes: how the copies are spread (see `Unison` in the format) */
+const UNISON_MODE_NAMES: [UnisonMode, string][] = [
+  ['even', 'Even'],
+  ['random', 'Random'],
+  ['octaves', 'Octaves'],
+  ['fifths', 'Fifths'],
+];
+const UNISON_MODE_TITLE =
+  'Even: copies detuned evenly. Random: each copy detuned a little differently on every note. Octaves and Fifths: copies stacked at those intervals, each also detuned by Spread';
 
 const TIME: KnobDef = { ...ENV_TIME, required: true };
 const SUSTAIN: KnobDef = { ...SUSTAIN_RANGE, required: true };
@@ -329,9 +352,11 @@ export function createPatchEditor(store: Store) {
                 title: 'Stacked, detuned copies of this oscillator',
                 write: v => [[name, 'unison'], v <= 1 ? undefined : { detune: 20, spread: 0.5, ...osc.unison, voices: v }],
               }),
-              unison ? knob('Spread', [name, 'unison', 'detune'], { scale: curveScale(0, 100, 2), default: 20, format: v => `${Math.round(v)} ct`, required: true }) : null,
-              unison ? knob('Stereo', [name, 'unison', 'spread'], { scale: linear(0, 1), default: 0.5, format: percent, required: true }) : null,
+              unison ? knob('Spread', [name, 'unison', 'detune'], { ...UNISON_DETUNE, required: true, title: 'How far apart the copies are detuned, in cents' }) : null,
+              unison ? knob('Stereo', [name, 'unison', 'spread'], { ...UNISON_STEREO, required: true, title: 'How wide the copies are spread, left to right' }) : null,
+              unison ? knob('Blend', [name, 'unison', 'blend'], { ...UNISON_BLEND, title: 'The outer copies’ level against the centre: lower for a focused supersaw, 100% for every copy equal' }) : null,
             ),
+            ...(unison ? [el('div', { class: 'unison-mode', title: UNISON_MODE_TITLE }, choice(`${name} unison mode`, [name, 'unison', 'mode'], UNISON_MODE_NAMES, 'even'))] : []),
           ]),
     ];
   }

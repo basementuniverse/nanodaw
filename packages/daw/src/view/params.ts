@@ -47,6 +47,12 @@ const RESONANCE: Range = { scale: logScale(0.3, 24), default: 0.7071, format: qu
 const LFO_RATE: Range = { scale: logScale(0.02, 40), default: 2, format: hertz };
 const LOW_CUT: Range = { scale: logScale(20, 2000), default: 20, format: hertz };
 const TONE: Range = { scale: logScale(200, 20000), default: 20000, format: hertz };
+/** Unison: the detune spread in cents, the stereo spread, and the outer copies' level */
+export const UNISON_DETUNE: Range = { scale: curveScale(0, 100, 2), default: 20, format: v => `${Math.round(v)} ct` };
+export const UNISON_STEREO: Range = { scale: linear(0, 1), default: 0.5, format: percent };
+export const UNISON_BLEND: Range = { scale: linear(0, 1), default: 1, format: percent };
+/** An EQ's cuts */
+const CUT: Range = { scale: logScale(20, 20000), default: 30, format: hertz };
 /** Envelope stage times, and sustain levels */
 export const ENV_TIME: Range = { scale: curveScale(0, 10, 3), default: 0.01, format: seconds };
 export const SUSTAIN: Range = { scale: linear(0, 1), default: 0.7, format: percent };
@@ -105,6 +111,8 @@ export const FX_RANGES: Record<FxNode['type'], Record<string, Range & { label: s
     'lfo.depth': { scale: curveScale(0, 6, 2), default: 1, format: v => `±${v.toFixed(2)} oct`, label: 'LFO depth' },
   },
   eq: {
+    lowCut: { ...CUT, label: 'Low cut' },
+    highCut: { ...CUT, default: 16000, label: 'High cut' },
     low: { scale: bipolarScale(18, 1), default: 0, format: decibels, bipolar: true, label: 'Low' },
     lowFreq: { scale: logScale(20, 1000), default: 200, format: hertz, label: 'Low freq' },
     mid: { scale: bipolarScale(18, 1), default: 0, format: decibels, bipolar: true, label: 'Mid' },
@@ -196,11 +204,10 @@ function noteParam(patch: Patch, name: string): [label: string, range: Range] | 
       ? [`Op ${m[1]} velocity`, { scale: linear(0, 1), default: 0, format: percent }]
       : [`Op ${m[1]} key scaling`, { scale: bipolarScale(2, 1), default: 0, format: v => `${signed(v, 2, '')}/oct`, bipolar: true }];
   }
-  if ((m = /^(osc\d)\.unison\.(detune|spread)$/.exec(name))) {
+  if ((m = /^(osc\d)\.unison\.(detune|spread|blend)$/.exec(name))) {
     const osc = patch.type === 'wavetable' ? 'Osc' : OSC_NAMES[m[1] as keyof typeof OSC_NAMES];
-    return m[2] === 'detune'
-      ? [`${osc} unison spread`, { scale: curveScale(0, 100, 2), default: 20, format: v => `${Math.round(v)} ct` }]
-      : [`${osc} unison stereo`, { scale: linear(0, 1), default: 0.5, format: percent }];
+    if (m[2] === 'detune') return [`${osc} unison spread`, UNISON_DETUNE];
+    return m[2] === 'spread' ? [`${osc} unison stereo`, UNISON_STEREO] : [`${osc} unison blend`, UNISON_BLEND];
   }
   if ((m = /^lfo(\d)\.(delay|fade)$/.exec(name))) {
     return [`LFO ${m[1]} ${m[2]}`, { scale: curveScale(0, 4, 2), default: 0, format: seconds }];

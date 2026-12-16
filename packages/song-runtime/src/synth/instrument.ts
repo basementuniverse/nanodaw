@@ -23,7 +23,7 @@ import { wavetable } from './wavetable';
 // analog synth. Free LFOs run once per track; note LFOs restart per voice.
 //
 // Values a note only reads as it starts (envelopes, velocity and key
-// response, unison spread, glide: see `noteValues`) aren't controls. Each
+// response, unison spread and blend, glide: see `noteValues`) aren't controls. Each
 // note asks the registry whether automation or a macro sets them then.
 //
 // The patch can be swapped while playing (`setPatch`), for one of the same
@@ -103,7 +103,9 @@ export function noteValues(patch: Patch): [name: string, value: number][] {
   const oscs = patch.type === 'subtractive' ? [patch.osc1, patch.osc2, patch.osc3] : patch.type === 'wavetable' ? [patch.osc1] : [];
   oscs.forEach((osc, i) => {
     const unison = osc?.unison;
-    if (unison && unison.voices > 1) values.push([`osc${i + 1}.unison.detune`, unison.detune], [`osc${i + 1}.unison.spread`, unison.spread]);
+    if (unison && unison.voices > 1) {
+      values.push([`osc${i + 1}.unison.detune`, unison.detune], [`osc${i + 1}.unison.spread`, unison.spread], [`osc${i + 1}.unison.blend`, unison.blend ?? 1]);
+    }
   });
   if ((patch.voices ?? 8) === 1) values.push(['glide', patch.glide ?? 0]);
   values.push(['drift', patch.drift ?? 0]);

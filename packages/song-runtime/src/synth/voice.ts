@@ -128,13 +128,3 @@ export function release(param: AudioParam, time: number, seconds: number, base =
   holdAt(param, time);
   param.setTargetAtTime(base, time, Math.max(0.002, seconds / 4));
 }
-
-/** A fresh unison spread: copies' detune in cents and pan, from −spread to +spread */
-export function unisonCopies(unison: { voices: number; detune: number; spread: number } | undefined): { cents: number; pan: number }[] {
-  const count = unison && unison.voices > 1 ? Math.round(unison.voices) : 1;
-  if (count === 1) return [{ cents: 0, pan: 0 }];
-  return Array.from({ length: count }, (_, u) => ({
-    cents: unison!.detune * (u / (count - 1) - 0.5),
-    pan: unison!.spread * ((2 * u) / (count - 1) - 1),
-  }));
-}

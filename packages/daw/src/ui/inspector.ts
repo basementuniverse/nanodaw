@@ -1,4 +1,4 @@
-import { fxShape, fxValues, type FilterFx, type FxNode, type NoteValue, type Song } from '@basementuniverse/song-runtime';
+import { fxShape, fxValues, type EqFx, type FilterFx, type FxNode, type NoteValue, type Song } from '@basementuniverse/song-runtime';
 import { setMasterGain, updateTrack } from '../state/edits';
 import { addEdge, edgeProblem, removeEdge, removeFx, setEdgeGain, setFxValue, updateFx } from '../state/fx-edits';
 import type { Store } from '../state/store';
@@ -8,6 +8,7 @@ import { FX_RANGES, MACRO, nameOf, paramInfo, songParams, type Range } from '../
 import { choiceCell, faderCell, knobCell, selectCell, type Cell } from './cells';
 import { curveScale, faderGain, formatDb, formatPan, linear } from './controls';
 import { el } from './dom';
+import { eqCurveCell } from './eq-curve';
 
 // The routing view's side panel: the selected node's settings. An effect's
 // knobs, a track's level and sends, master's level, a macro's targets and
@@ -264,6 +265,42 @@ export function createInspector(store: Store) {
             : []),
         );
       }
+      case 'eq': {
+        const eq = (s: Song) => fx(s) as EqFx;
+        return add(
+          choiceCell(
+            'Low cut',
+            [
+              [false, 'Full'],
+              [true, 'Low cut'],
+            ],
+            s => eq(s).lowCut !== undefined,
+            v => set(v ? 'low cut on' : 'low cut off', { lowCut: v ? 30 : undefined } as Partial<EqFx>),
+          ),
+          choiceCell(
+            'High cut',
+            [
+              [false, 'Full'],
+              [true, 'High cut'],
+            ],
+            s => eq(s).highCut !== undefined,
+            v => set(v ? 'high cut on' : 'high cut off', { highCut: v ? 16000 : undefined } as Partial<EqFx>),
+          ),
+          ...(node.lowCut !== undefined || node.highCut !== undefined
+            ? [
+                choiceCell(
+                  'Cut slope',
+                  [
+                    [12, '12 dB'],
+                    [24, '24 dB'],
+                  ],
+                  s => eq(s).slope ?? 12,
+                  v => set('cut slope', { slope: v === 12 ? undefined : v } as Partial<EqFx>),
+                ),
+              ]
+            : []),
+        );
+      }
       case 'phaser':
         return add(
           choiceCell(
@@ -291,6 +328,8 @@ export function createInspector(store: Store) {
       .map(([name, value]) => liveValue(id, node, name, value))
       .filter((e): e is HTMLElement => !!e);
     const switches = structure(id, node);
+    const curve = node.type === 'eq' ? eqCurveCell(id) : null;
+    if (curve) cells.push(curve);
     return [
       el(
         'header',
@@ -305,6 +344,7 @@ export function createInspector(store: Store) {
         }),
       ),
       el('div', { class: 'inspector-sources', text: sources.length ? `From ${sources.join(', ')}` : 'Nothing feeds this yet: connect a track’s output to it' }),
+      ...(curve ? [curve.element] : []),
       ...(switches.length ? [el('div', { class: 'inspector-switches' }, ...switches)] : []),
       el('div', { class: 'knob-grid' }, ...values),
       outputs(id, 'Outputs'),

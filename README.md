@@ -76,6 +76,10 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - Edits apply while the song plays. Undo brings back the selection along with the notes, and a drag is one undo step.
 - **Patch** (a dock tab): the selected track's patch, as panels of knobs. There are three types of patch, each with its own sound source; all three share the filter, the amp, the voice settings and the LFOs.
   - **Subtractive:** three oscillators, each with wave, level, octave, semitone, fine tune, pulse width and unison.
+  - **Unison** (on subtractive and wavetable oscillators) stacks up to seven copies of the oscillator, like Thor's multi-oscillator or a supersaw. Spread is how far apart they're detuned, Stereo how wide they're panned, and Blend the outer copies' level against the centre one (lower it for a focused supersaw; the loudness stays about the same). The mode says how the copies are spread:
+    - Even: evenly across the spread;
+    - Random: each copy detuned a little differently on every note, so the beating never repeats exactly;
+    - Octaves and Fifths: copies stacked at those intervals (0, +12, −12, +24, −24; or 0, +7, +12, −12, +19), each also detuned by Spread.
   - **FM:** four operators, wired by one of eight algorithms. The algorithm panel draws how they're wired: carriers (teal) are heard, and modulators (amber) bend the pitch of the operators below them, which adds overtones. Each operator has:
     - a wave (sine, triangle, saw or square);
     - a ratio to the note's pitch, which settles on whole and half numbers as you turn it (Shift for fine), and a fine tune;
@@ -96,7 +100,7 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
     - drag a knob up or down (Shift for fine), or use the wheel or the arrow keys; double-click resets it;
     - edits apply while the song plays, to notes already sounding as well as new ones. Switching a track to a patch of another type rebuilds the song;
     - the round light on a panel turns that part on or off.
-    - Every continuous knob can be automated, MIDI-learned and put on a macro: FM ratios and indexes and the wavetable position included. Envelope times and amounts, velocity and key response, unison spread, glide, drift and a note LFO's delay and fade are note values: each note takes the value there is as it starts, and keeps it. Choices and counts (waves, slopes, voices, octave, semitone) aren't automatable.
+    - Every continuous knob can be automated, MIDI-learned and put on a macro: FM ratios and indexes and the wavetable position included. Envelope times and amounts, velocity and key response, unison spread, stereo and blend, glide, drift and a note LFO's delay and fade are note values: each note takes the value there is as it starts, and keeps it. Choices and counts (waves, slopes, voices, octave, semitone) aren't automatable.
   - **Patch management:** the header picks the track's patch and renames it. New gives the track a basic subtractive, FM or wavetable patch, a stack of this one (below), or a copy of a starter patch, and Duplicate a copy of this one. Remove unused deletes patches nothing plays. It warns when a patch is shared, since edits change every track (and stack) that uses it.
   - **Stacks** layer and split: one track plays several patches at once, each over its own **zone** of keys and velocities (Reason's Combinator calls these layers and splits; nanodaw calls them zones, because a *layer* is a stem the game fades). New → Stack turns the track's patch into a stack with one zone playing it, so it sounds the same as before. The rack on top of the Patch tab has a row per zone:
     - the patch it plays (any patch in the song, but not another stack), and + Zone adds one: a patch from this song, a new one or a starter patch;
@@ -116,9 +120,10 @@ Open it with `npm run daw`. It starts with your last session, or with Brandenbur
   - **Timing:** a phrase's first step plays as you press the first key, then the steps keep to the song's grid (counting from the first key when the song is stopped). A key added to a sounding chord in Chord mode joins it at once.
   - Previews (clicking a key or a note) aren't arpeggiated.
 - **Routing:** tracks, effects and master as a graph (with [graph-builder](https://github.com/basementuniverse/graph-builder)), with each track's sends listed on it. Hover an edge for its level. Node positions are saved in the song's `ui` field.
-  - **Add an effect** with + Effect: filter (with a slow sweep), 3-band EQ, drive, compressor, chorus, phaser, delay, reverb or bus. With a track or effect selected, the new effect goes into its path to master (an insert); otherwise it feeds master, ready to be connected.
+  - **Add an effect** with + Effect: filter (with a slow sweep), 3-band EQ (with low and high cuts), drive, compressor, chorus, phaser, delay, reverb or bus. With a track or effect selected, the new effect goes into its path to master (an insert); otherwise it feeds master, ready to be connected.
   - **Connect** by dragging from an output (right) to an input (left). A send into a delay or reverb starts at −12 dB. Feedback loops are refused. Ctrl+click a connection to cut it.
   - **Remove** the selected effect with Delete or its Remove button. Whatever fed it is connected to whatever it fed, so taking out an insert doesn't silence the track.
+  - **The EQ** has a low shelf, a bell and a high shelf, and a low cut and a high cut (12 or 24 dB per octave, flat with no bump at the cutoff) that are off until switched on. The inspector draws its response, measured from the same filters the runtime plays. To EQ the whole mix, send every track into a bus, and the bus through the EQ into master.
   - **The inspector** (on the right) shows the selected node: an effect's switches and knobs and its outputs, a track's level, pan and sends, master's level and limiter, or a macro. Each connection has its own level fader, and + Connect to… adds one. Rates and times can be locked to the tempo (Sync).
   - Knob edits apply while the song plays, without a gap. Switches, and the reverb's decay, size and damping, rebuild the effect when you let go (a reverb's impulse response is generated from them).
 - **Macros:** one knob that sets several values, each over its own range: a "brightness" knob that opens two filters and turns the reverb down, say. Any number, each with a name.
@@ -205,17 +210,17 @@ Other entry points:
   - a tempo map with steps and linear ramps, exact in both directions;
   - automation lanes (`lin`, `exp`, `step`), written to `AudioParam`s a window at a time. Each ramp is in place before it starts moving.
 - **Synth** (`src/synth`): one instrument per track (`instrument.ts`), or for a stack one per zone (`stack.ts`: each note goes to the zones whose key and velocity ranges hold it, then through the zone's level and pan into the track), with a sound source per patch type:
-  - subtractive (`subtractive.ts`): up to three oscillators: saw, square, band-limited pulse with PWM, triangle, sine, or seeded noise, each with unison;
+  - subtractive (`subtractive.ts`): up to three oscillators: saw, square, band-limited pulse with PWM, triangle, sine, or seeded noise, each with unison (`unison.ts`: even, random, octave or fifth spreads, and a blend of the outer copies);
   - FM (`fm.ts`): four operators in eight algorithms. An operator's frequency is its ratio control times the note's, and a modulator drives the frequency of the operators it feeds by its index times its own frequency. Operators start in phase, so every note has the same tone;
   - wavetable (`wavetable.ts`): one `PeriodicWave` per frame, all playing in phase; a waveshaper per frame turns the position signal into that frame's weight, so the position can sweep sounding notes;
   - shared by all three: an optional 12 or 24 dB filter with an envelope, key tracking and velocity, an amp ADSR (FM's carriers have their own), mono legato with glide, two LFOs (free per track or restarting per note), and seeded drift and random start phase.
-  - Every continuous parameter is a control signal shared by all of a track's voices, so automation moves notes that are already sounding too. Values a note only reads as it starts (envelopes, velocity and key response, unison spread, glide, drift: `noteValues`) aren't signals: each note asks the param registry whether a lane or a macro sets them at its start time.
+  - Every continuous parameter is a control signal shared by all of a track's voices, so automation moves notes that are already sounding too. Values a note only reads as it starts (envelopes, velocity and key response, unison spread and blend, glide, drift: `noteValues`) aren't signals: each note asks the param registry whether a lane or a macro sets them at its start time.
 - **Effects** (`src/fx`):
   - a tempo-synced ping-pong delay with tone, low cut and wow;
   - a reverb with a generated, seeded impulse response (decay, size, damping, pre-delay);
   - an ensemble chorus and a bus;
   - a filter (low-, high- or band-pass, 12 or 24 dB) with an optional LFO sweeping its cutoff, free or tempo-synced;
-  - a 3-band EQ (shelves and a bell), soft tanh drive with a tone control, a compressor with make-up gain, and a phaser (2 to 8 all-pass stages with feedback);
+  - a 3-band EQ (shelves and a bell) with optional Butterworth low and high cuts (`eqFilters` builds them, for the DAW's response curve too), soft tanh drive with a tone control, a compressor with make-up gain, and a phaser (2 to 8 all-pass stages with feedback);
   - a master limiter.
   - `fxValues(node)` lists each effect's live values: those are its automation paths, and `update` changes them in place. Everything else about an effect is its structure.
 - **Graph** (`src/graph/build.ts`): tracks, effect nodes and edges become Web Audio nodes. Edges are post-fader and post-layer.

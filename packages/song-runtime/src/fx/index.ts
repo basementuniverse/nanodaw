@@ -78,6 +78,7 @@ export function fxValues(def: FxNode): [name: string, value: number | Duration |
       ];
     case 'eq':
       return [
+        ...(def.lowCut !== undefined ? ([['lowCut', def.lowCut]] as [string, number][]) : []),
         ['low', def.low ?? 0],
         ['lowFreq', def.lowFreq ?? 200],
         ['mid', def.mid ?? 0],
@@ -85,6 +86,7 @@ export function fxValues(def: FxNode): [name: string, value: number | Duration |
         ['midQ', def.midQ ?? 0.8],
         ['high', def.high ?? 0],
         ['highFreq', def.highFreq ?? 5000],
+        ...(def.highCut !== undefined ? ([['highCut', def.highCut]] as [string, number][]) : []),
       ];
     case 'drive':
       return [
@@ -125,5 +127,7 @@ export function fxShape(def: FxNode): unknown {
       shape[head] = inner;
     }
   }
+  // An EQ's cuts are built only when they're on
+  if (def.type === 'eq') shape.cuts = [def.lowCut !== undefined, def.highCut !== undefined];
   return shape;
 }

@@ -64,8 +64,11 @@ function describe(node: FxNode): string {
       return `${rate(node.rate)} · ${node.depth} ms`;
     case 'filter':
       return `${{ lowpass: 'LP', highpass: 'HP', bandpass: 'BP' }[node.mode]} ${hertz(node.cutoff)}${node.lfo ? ` · sweep ${rate(node.lfo.rate)}` : ''}`;
-    case 'eq':
-      return [node.low, node.mid, node.high].map(v => `${(v ?? 0) > 0 ? '+' : ''}${(v ?? 0).toFixed(0)}`).join(' / ') + ' dB';
+    case 'eq': {
+      const bands = [node.low, node.mid, node.high].map(v => `${(v ?? 0) > 0 ? '+' : ''}${(v ?? 0).toFixed(0)}`).join(' / ') + ' dB';
+      const cuts = [node.lowCut !== undefined && `LC ${hertz(node.lowCut)}`, node.highCut !== undefined && `HC ${hertz(node.highCut)}`].filter(Boolean);
+      return [bands, ...cuts].join(' · ');
+    }
     case 'drive':
       return `×${node.drive} · tone ${hertz(node.tone ?? 12000)}`;
     case 'compressor':
@@ -79,7 +82,7 @@ function describe(node: FxNode): string {
 
 const FX_LABELS: Record<FxType, string> = {
   filter: 'Filter (with sweep)',
-  eq: 'EQ (3-band)',
+  eq: 'EQ (3-band, with cuts)',
   drive: 'Drive (saturation)',
   compressor: 'Compressor',
   chorus: 'Chorus',

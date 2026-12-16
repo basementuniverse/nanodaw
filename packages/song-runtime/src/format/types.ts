@@ -357,12 +357,36 @@ export interface Osc {
   unison?: Unison;
 }
 
+/**
+ * Stacked copies of an oscillator, like Thor's multi-oscillator or a
+ * supersaw. Each copy sits in a slot from the left to the right of the
+ * stereo field (`spread`) and is detuned by its slot (`detune`); the mode
+ * says how:
+ *
+ * - even: evenly from −detune/2 to +detune/2 (the default);
+ * - random: each copy moved by a seeded random amount within its slot,
+ *   fresh for every note, so the beating never repeats exactly;
+ * - octaves: copies an octave apart (0, +12, −12, +24, −24, then again),
+ *   each also detuned by its slot;
+ * - fifths: a power chord (0, +7, +12, −12, +19, then again), each also
+ *   detuned by its slot.
+ */
+export type UnisonMode = 'even' | 'random' | 'octaves' | 'fifths';
+
 export interface Unison {
   voices: number;
   /** Total spread in cents */
   detune: number;
   /** Stereo spread, 0 to 1 */
   spread: number;
+  /** 'even' by default */
+  mode?: UnisonMode;
+  /**
+   * The level of the outer copies against the centre one(s), 0 to 1: at 0
+   * only the centre is heard, at 1 every copy is equal (the default). The
+   * total loudness stays about the same.
+   */
+  blend?: number;
 }
 
 export type LfoWave = 'sine' | 'triangle' | 'saw' | 'square' | 'random';
@@ -474,9 +498,19 @@ export interface FilterFx {
   mix?: number;
 }
 
-/** Three bands: low and high shelves, and a bell in the middle. Gains in dB */
+/**
+ * Three bands: low and high shelves, and a bell in the middle, with gains in
+ * dB; and optional low and high cuts at the ends, for taking out rumble or
+ * fizz. Each cut is off unless it's set.
+ */
 export interface EqFx {
   type: 'eq';
+  /** High-pass, Hz */
+  lowCut?: number;
+  /** Low-pass, Hz */
+  highCut?: number;
+  /** The cuts' dB per octave; 12 by default */
+  slope?: 12 | 24;
   low?: number;
   /** Hz; 200 by default */
   lowFreq?: number;

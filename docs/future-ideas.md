@@ -49,9 +49,13 @@ add fields to the song can do so without breaking old songs or games.
   part of this.
 - **Granular textures (L).** Clouds of short grains from a sample or a
   wavetable, for ambient pads and transitions. Worklet territory.
-- **Unison and supersaw on subtractive patches (S).** Wavetables have
-  unison already; the subtractive voice could have the same detuned
-  copies and stereo spread.
+- ~~**Unison and supersaw on subtractive patches (S).**~~ Done: both
+  subtractive and wavetable oscillators have unison, with even, random,
+  octave and fifth spreads and a blend of the outer copies against the
+  centre (Thor's multi-oscillator, and the JP-8000 supersaw's mix).
+  Still to do:
+  - **Live spread (S–M):** spread, stereo and blend are note values, so
+    automating them changes the next notes, not sounding ones.
 - **Modulation matrix (M).** Today LFOs have fixed targets. A small
   matrix (source → destination × amount), with velocity, key, mod
   wheel, aftertouch, envelopes and LFOs as sources, is how most
@@ -84,6 +88,10 @@ add fields to the song can do so without breaking old songs or games.
   talking pads.
 - **Multiband compressor and stereo widener (M).** Mastering tools for
   when songs sit next to sound effects in a game.
+- **More from the EQ (S–M).** It has three bands, low and high cuts and
+  a response curve. Next: dragging the curve's points to set frequency
+  and gain, a second bell, and an EQ on master itself, so mastering
+  doesn't need every track sent through a bus.
 - **Per-effect presets (S).** Save and recall effect settings, like
   patches.
 
